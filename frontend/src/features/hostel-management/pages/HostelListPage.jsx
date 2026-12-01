@@ -7,33 +7,42 @@ const PAGE_SIZE = 20;
 export default function HostelListPage() {
   const [page, setPage] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
-  const [listing, setListing] = useState(null);
-  const [status, setStatus] = useState("loading");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [request, setRequest] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setStatus("loading");
-    setErrorMessage("");
 
-    getHostels({ page, pageSize: PAGE_SIZE, signal: controller.signal })
-      .then((result) => {
-        setListing(result);
-        setStatus("success");
-      })
-      .catch((error) => {
-        if (error.name !== "AbortError") {
-          setErrorMessage(
-            "We couldn’t load hostel information. Please try again in a moment.",
-          );
-          setStatus("error");
+    async function loadHostels() {
+      try {
+        const result = await getHostels({
+          page,
+          pageSize: PAGE_SIZE,
+          signal: controller.signal,
+        });
+
+        if (!controller.signal.aborted) {
+          setRequest({ page, reloadKey, status: "success", listing: result });
         }
-      });
+      } catch (error) {
+        if (!controller.signal.aborted && error.name !== "AbortError") {
+          setRequest({ page, reloadKey, status: "error" });
+        }
+      }
+    }
 
-    return () => controller.abort();
+    loadHostels();
+
+    return () => {
+      controller.abort();
+    };
   }, [page, reloadKey]);
 
-  if (status === "loading") {
+  const currentRequest =
+    request?.page === page && request?.reloadKey === reloadKey
+      ? request
+      : { status: "loading" };
+
+  if (currentRequest.status === "loading") {
     return (
       <main className="hostels-page">
         <section className="hostels-page__intro">
@@ -49,7 +58,7 @@ export default function HostelListPage() {
     );
   }
 
-  if (status === "error") {
+  if (currentRequest.status === "error") {
     return (
       <main className="hostels-page">
         <section className="hostels-page__intro">
@@ -58,7 +67,9 @@ export default function HostelListPage() {
           <p>Browse available hostel listings and find the right place to stay.</p>
         </section>
         <div className="hostels-state hostels-state--error" role="alert">
-          <p>{errorMessage}</p>
+          <p>
+            We couldn’t load hostel information. Please try again in a moment.
+          </p>
           <button
             className="hostels-button"
             type="button"
@@ -71,7 +82,7 @@ export default function HostelListPage() {
     );
   }
 
-  const { hostels, meta, rateLoadFailed } = listing;
+  const { hostels, meta, rateLoadFailed } = currentRequest.listing;
   const totalPages = Math.ceil(meta.total / meta.page_size);
 
   return (

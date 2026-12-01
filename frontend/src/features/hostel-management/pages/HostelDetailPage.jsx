@@ -2,28 +2,38 @@ import { useEffect, useState } from "react";
 import { getHostel } from "../services/hostelApi.js";
 
 export default function HostelDetailPage({ hostelId }) {
-  const [hostel, setHostel] = useState(null);
-  const [status, setStatus] = useState("loading");
+  const [request, setRequest] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setStatus("loading");
 
-    getHostel(hostelId, { signal: controller.signal })
-      .then((result) => {
-        setHostel(result);
-        setStatus("success");
-      })
-      .catch((error) => {
-        if (error.name !== "AbortError") {
-          setStatus("error");
+    async function loadHostel() {
+      try {
+        const result = await getHostel(hostelId, {
+          signal: controller.signal,
+        });
+
+        if (!controller.signal.aborted) {
+          setRequest({ hostelId, status: "success", hostel: result });
         }
-      });
+      } catch (error) {
+        if (!controller.signal.aborted && error.name !== "AbortError") {
+          setRequest({ hostelId, status: "error", hostel: null });
+        }
+      }
+    }
 
-    return () => controller.abort();
+    loadHostel();
+
+    return () => {
+      controller.abort();
+    };
   }, [hostelId]);
 
-  if (status === "loading") {
+  const currentRequest =
+    request?.hostelId === hostelId ? request : { status: "loading" };
+
+  if (currentRequest.status === "loading") {
     return (
       <main className="hostels-page">
         <p className="hostels-state" role="status" aria-live="polite">
@@ -34,7 +44,7 @@ export default function HostelDetailPage({ hostelId }) {
     );
   }
 
-  if (status === "error") {
+  if (currentRequest.status === "error") {
     return (
       <main className="hostels-page">
         <section className="hostels-state hostels-state--error" role="alert">
@@ -51,6 +61,7 @@ export default function HostelDetailPage({ hostelId }) {
     );
   }
 
+  const { hostel } = currentRequest;
   const imageUrl = hostel.image_urls?.[0];
 
   return (
