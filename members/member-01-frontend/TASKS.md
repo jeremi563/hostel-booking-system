@@ -1,5 +1,6 @@
 # Tasks
 
+- Implementation paths: `frontend/src/components/`, `frontend/src/pages/`, and `frontend/src/styles/global.css`.
 - [ ] Implement accessible responsive navigation, footer, and shared layout.
 - [ ] Implement homepage and login/registration presentation from approved user flows.
 - [ ] Define shared visual tokens/styles and loading, empty, and error states.

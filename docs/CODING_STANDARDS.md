@@ -37,7 +37,8 @@
 
 - Follow the ownership map in `TEAM_RESPONSIBILITIES.md`. Shared code belongs in shared paths only after owner review.
 - Routes use plural resource names and `/api/v1`; JSON and database fields use `snake_case`.
-- Keep module implementation files in the member-owned module during development; integrate through PR into `frontend/` or `backend/` without retaining duplicate runtime copies.
+- Keep all browser application source and browser end-to-end tests under `frontend/`, in the assigned owner paths documented in `TEAM_RESPONSIBILITIES.md`. Member folders contain task/ownership documentation, not duplicate frontend source.
+- Backend module work may start in its assigned member workspace, but integrate reviewed runtime code into `backend/src/`; do not retain duplicate runtime copies.
 - Add focused tests at the module's public interface and integration tests for shared workflows.
 
 ## Git and review
