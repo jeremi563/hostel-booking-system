@@ -16,7 +16,7 @@ flowchart LR
 
 ## Frontend architecture
 
-`frontend/` is the integrated React/Vite application. It owns application startup, shared layout, route composition, and global styles. Feature modules are owned by their assigned members and integrated through reviewed pull requests. The browser may display payment state but must never assert that payment succeeded.
+`frontend/` is the only home for browser application source and browser end-to-end tests. `frontend/src/` contains the React/Vite app, shared shell, pages, styles, and feature modules; Member 02's hostel UI lives in `frontend/src/features/hostel-management/`. Member ownership is documented under `members/`, not implemented as a second frontend source tree. Integrate changes through reviewed pull requests. The browser may display payment state but must never assert that payment succeeded.
 
 ## Backend architecture
 
