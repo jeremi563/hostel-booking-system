@@ -1,0 +1,252 @@
+# REST API documentation
+
+This is the complete initial REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
+
+The contract currently defines **25 endpoints**: authentication/users (5), hostel management (5), room management (5), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3).
+
+## Conventions applying to every endpoint
+
+- Unless noted otherwise, request and response content type is `application/json`.
+- Authenticated requests use the proposed session cookie; unsafe browser requests also pass CSRF/origin protection. `admin` means a signed-in user whose server-side role is `admin`; `student` means role `student`.
+- No `password_hash`, Daraja credential, full callback payload, or unmasked phone number appears in a response.
+- Dates use `YYYY-MM-DD`; timestamps use ISO 8601 UTC. Money is a decimal string in KES.
+- List query parameters: `page` (1-based, default 1), `page_size` (default 20, maximum 100). A list response is `{ "data": [], "meta": { "page": 1, "page_size": 20, "total": 0 } }`.
+- Errors use `{ "error": { "code": "...", "message": "...", "details": [], "request_id": "..." } }`. Examples: `{"error":{"code":"VALIDATION_ERROR","message":"Request validation failed.","details":[{"field":"email","issue":"must be valid"}],"request_id":"req_example"}}`.
+- Common errors: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. External provider failures may return `502 PROVIDER_ERROR`.
+- “No body” means no request body. IDs in paths are UUID strings. Pagination and validation requirements apply even if omitted from an endpoint-specific list.
+
+## 1. Authentication and users
+
+### `POST /api/v1/auth/register`
+
+- **Purpose / access:** Create a student account. Public; role is assigned as `student`.
+- **Headers/params:** `Content-Type: application/json`; no path/query parameters.
+- **Body:** `{"email":"alex@example.edu","password":"Use-a-long-unique-password","first_name":"Alex","last_name":"Kimani","phone_number":"+254712345678"}` (`phone_number` optional).
+- **Success:** `201 Created`; `{"data":{"id":"a12e4567-e89b-12d3-a456-426614174000","email":"alex@example.edu","first_name":"Alex","last_name":"Kimani","phone_number":"+254712345678","role":"student","created_at":"2026-01-01T10:00:00Z"}}`; establishes session cookie.
+- **Errors:** `400 VALIDATION_ERROR`, `409 CONFLICT` for duplicate email, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`.
+- **Validation:** Normalize email; valid email and unique; password meets agreed minimum length/strength; required names non-empty and bounded; optional phone normalized to supported international format. Never accept role or hash from client.
+
+### `POST /api/v1/auth/login`
+
+- **Purpose / access:** Authenticate a user. Public.
+- **Headers/params:** JSON; no path/query parameters.
+- **Body:** `{"email":"alex@example.edu","password":"Use-a-long-unique-password"}`.
+- **Success:** `200 OK`; sets session cookie and returns `{"data":{"id":"a12e4567-e89b-12d3-a456-426614174000","email":"alex@example.edu","first_name":"Alex","last_name":"Kimani","phone_number":"+254712345678","role":"student"}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED` (generic credentials message), `429 RATE_LIMITED`, `500 INTERNAL_ERROR`.
+- **Validation:** Both fields required; apply rate limits; do not reveal whether the email exists.
+
+### `POST /api/v1/auth/logout`
+
+- **Purpose / access:** End the current session. Authenticated user, either role.
+- **Headers/params:** Session cookie and CSRF/origin protection; no path/query/body.
+- **Success:** `204 No Content`; expires/revokes the session.
+- **Errors:** `401 UNAUTHENTICATED`, `500 INTERNAL_ERROR`.
+- **Validation:** Revoke only the caller's session; repeated logout may safely return `204`.
+
+### `GET /api/v1/auth/me`
+
+- **Purpose / access:** Read the current safe user profile. Authenticated user, either role.
+- **Headers/params:** Session cookie; no query/body.
+- **Success:** `200 OK`; `{"data":{"id":"a12e4567-e89b-12d3-a456-426614174000","email":"alex@example.edu","first_name":"Alex","last_name":"Kimani","phone_number":"+254712345678","role":"student","created_at":"2026-01-01T10:00:00Z","updated_at":"2026-01-01T10:00:00Z"}}`.
+- **Errors:** `401 UNAUTHENTICATED`, `500 INTERNAL_ERROR`.
+- **Validation:** Resolve identity from the server session; never accept a user ID in the request.
+
+### `PATCH /api/v1/users/me`
+
+- **Purpose / access:** Update the caller's editable profile fields. Authenticated user, either role.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; no path/query.
+- **Body:** `{"first_name":"Alexandra","phone_number":"+254712345678"}`; editable fields are `first_name`, `last_name`, `phone_number`.
+- **Success:** `200 OK`; `{"data":{"id":"a12e4567-e89b-12d3-a456-426614174000","email":"alex@example.edu","first_name":"Alexandra","last_name":"Kimani","phone_number":"+254712345678","role":"student","updated_at":"2026-01-01T10:05:00Z"}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `500 INTERNAL_ERROR`.
+- **Validation:** At least one allowed field; reject unknown fields including `role`, `email`, and `password_hash`; names bounded/non-empty when provided; normalize optional phone.
+
+## 2. Hostel management
+
+### `GET /api/v1/hostels`
+
+- **Purpose / access:** Browse active hostel listings. Public.
+- **Headers/params:** Optional query: `q`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"b12e4567-e89b-12d3-a456-426614174000","name":"North Campus Hostel","description":"Near the main campus.","address":"University Road","image_urls":[],"is_active":true}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `500 INTERNAL_ERROR`.
+- **Validation:** Bound/trim `q`; pagination limits apply; public results include active hostels only.
+
+### `GET /api/v1/hostels/{hostel_id}`
+
+- **Purpose / access:** Read an active hostel's details. Public.
+- **Headers/params:** UUID path parameter; no query/body.
+- **Success:** `200 OK`; `{"data":{"id":"b12e4567-e89b-12d3-a456-426614174000","name":"North Campus Hostel","description":"Near the main campus.","address":"University Road","image_urls":[],"is_active":true,"created_at":"2026-01-01T10:00:00Z"}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require a UUID; inactive hostels are not public.
+
+### `POST /api/v1/admin/hostels`
+
+- **Purpose / access:** Create hostel listing. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; no path/query.
+- **Body:** `{"name":"North Campus Hostel","description":"Near the main campus.","address":"University Road","image_urls":[]}`.
+- **Success:** `201 Created`; returns the created hostel as in the detail response.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+- **Validation:** Required bounded name/description/address; `image_urls` is an array of allowed URL strings; server sets creator and active state.
+
+### `PATCH /api/v1/admin/hostels/{hostel_id}`
+
+- **Purpose / access:** Update hostel listing fields. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID path.
+- **Body:** `{"description":"Updated description.","is_active":true}`; any subset of `name`, `description`, `address`, `image_urls`, `is_active`.
+- **Success:** `200 OK`; `{"data":{"id":"b12e4567-e89b-12d3-a456-426614174000","name":"North Campus Hostel","description":"Updated description.","address":"University Road","image_urls":[],"is_active":true,"updated_at":"2026-01-01T10:05:00Z"}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID and at least one permitted field; validate each field as for create; reject creator/timestamp fields.
+
+### `DELETE /api/v1/admin/hostels/{hostel_id}`
+
+- **Purpose / access:** Deactivate a hostel (soft delete to preserve reservation history). Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection; UUID path; no body.
+- **Success:** `204 No Content`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID; do not hard-delete referenced hostel/room history; behavior for existing future reservations must preserve those bookings and is an admin workflow concern.
+
+## 3. Room management
+
+### `GET /api/v1/hostels/{hostel_id}/rooms`
+
+- **Purpose / access:** List active rooms and optional date-range availability. Public.
+- **Headers/params:** UUID path; optional `check_in`, `check_out`, `guest_count`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2,"is_active":true,"available":true}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Hostel UUID; if either date is provided, both valid dates required and checkout after check-in; guest count is positive and cannot exceed capacity; only active rooms in active hostels.
+
+### `GET /api/v1/rooms/{room_id}`
+
+- **Purpose / access:** Read active room details. Public.
+- **Headers/params:** UUID path; no query/body.
+- **Success:** `200 OK`; `{"data":{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2,"is_active":true}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID; expose only rooms whose hostel is active.
+
+### `POST /api/v1/admin/hostels/{hostel_id}/rooms`
+
+- **Purpose / access:** Create a room in an active hostel. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID hostel path.
+- **Body:** `{"room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2}`.
+- **Success:** `201 Created`; `{"data":{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2,"is_active":true}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Positive decimal rate, positive integer capacity, non-empty room number; unique room number within hostel; active parent hostel required.
+
+### `PATCH /api/v1/admin/rooms/{room_id}`
+
+- **Purpose / access:** Update room details or listing state. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID path.
+- **Body:** `{"nightly_rate":"1350.00","is_active":true}`; subset of `room_number`, `description`, `nightly_rate`, `capacity`, `is_active`.
+- **Success:** `200 OK`; `{"data":{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1350.00","capacity":2,"is_active":true}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID and one allowed field; same constraints as create; capacity cannot be lowered below guests on affected active bookings.
+
+### `DELETE /api/v1/admin/rooms/{room_id}`
+
+- **Purpose / access:** Deactivate a room while retaining its booking history. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection; UUID path; no body.
+- **Success:** `204 No Content`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID; soft-deactivate only; do not remove referenced booking/payment history.
+
+## 4. Booking and reservations
+
+### `POST /api/v1/bookings`
+
+- **Purpose / access:** Reserve an available room and create its payment obligation. Student only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; no path/query.
+- **Body:** `{"room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2}`.
+- **Success:** `201 Created`; `{"data":{"id":"d12e4567-e89b-12d3-a456-426614174000","room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2,"total_amount":"3750.00","currency":"KES","status":"awaiting_payment","payment":{"id":"e12e4567-e89b-12d3-a456-426614174000","status":"pending","amount":"3750.00","currency":"KES"}}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Require active room/hostel, valid checkout-exclusive dates, positive guest count within capacity, and no active overlap. Server calculates nights and amount from persisted rate. In a database transaction create booking and one payment; database exclusion conflict maps to `409`.
+
+### `GET /api/v1/bookings`
+
+- **Purpose / access:** List caller's booking history. Student only.
+- **Headers/params:** Session cookie; optional `status`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"d12e4567-e89b-12d3-a456-426614174000","room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2,"total_amount":"3750.00","currency":"KES","status":"awaiting_payment"}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `500 INTERNAL_ERROR`.
+- **Validation:** Status must be a defined booking status; always scope to session user, ignoring any user ID supplied by client.
+
+### `GET /api/v1/bookings/{booking_id}`
+
+- **Purpose / access:** Read one booking with payment summary. Owning student or admin.
+- **Headers/params:** Session cookie; UUID path; no query/body.
+- **Success:** `200 OK`; returns the booking response from create with safe payment status.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID; student access is owner-scoped; avoid disclosing another user's record existence (return `404`).
+
+## 5. Payments
+
+### `GET /api/v1/payments/{payment_id}`
+
+- **Purpose / access:** Read authoritative payment status. Owning student or admin.
+- **Headers/params:** Session cookie; UUID path; no query/body.
+- **Success:** `200 OK`; `{"data":{"id":"e12e4567-e89b-12d3-a456-426614174000","booking_id":"d12e4567-e89b-12d3-a456-426614174000","amount":"3750.00","currency":"KES","status":"pending","paid_at":null,"created_at":"2026-08-01T10:00:00Z"}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require UUID; enforce owner scope through booking; client polling must be rate-limited.
+
+## 6. M-Pesa STK Push
+
+### `POST /api/v1/payments/{payment_id}/mpesa-stk-push`
+
+- **Purpose / access:** Request an STK prompt for the persisted full payment. Owning student only.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID path.
+- **Body:** `{"phone_number":"+254712345678"}`.
+- **Success:** `202 Accepted`; `{"data":{"payment_id":"e12e4567-e89b-12d3-a456-426614174000","transaction_id":"f12e4567-e89b-12d3-a456-426614174000","status":"pending","checkout_request_id":"ws_CO_01012026100000000000000000","message":"Payment prompt requested; awaiting provider confirmation."}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `502 PROVIDER_ERROR`, `500 INTERNAL_ERROR`.
+- **Validation:** Require valid normalized phone; payment belongs to caller and is payable; amount/receipt/reference are server-derived; limit repeated pending requests. Do not mark the payment or booking successful on acceptance.
+
+## 7. Payment callbacks
+
+### `POST /api/v1/payments/mpesa/callback`
+
+- **Purpose / access:** Receive asynchronous Daraja STK Push result. Public provider callback; no user session. Public reachability is required and does not mean callbacks are trusted.
+- **Headers/params:** `Content-Type: application/json`; no query/path parameters beyond fixed path.
+- **Body:** Daraja callback envelope, for example `{"Body":{"stkCallback":{"MerchantRequestID":"29115-34620561-1","CheckoutRequestID":"ws_CO_01012026100000000000000000","ResultCode":0,"ResultDesc":"The service request is processed successfully","CallbackMetadata":{"Item":[{"Name":"Amount","Value":3750},{"Name":"MpesaReceiptNumber","Value":"QAB123XYZ"},{"Name":"PhoneNumber","Value":254712345678}]}}}}`.
+- **Success:** `200 OK`; `{"ResultCode":0,"ResultDesc":"Accepted"}` after safely handled/durably recorded callback. Exact provider acknowledgment contract must be verified against the selected Daraja version.
+- **Errors:** Malformed/unmatched callbacks must not mutate payment state; use provider-compatible acknowledgment where needed, while recording an observable internal error. Internal `500` is appropriate only when durable handling failed and provider retry semantics are confirmed. The callback sender does not receive application error details.
+- **Validation:** Bound body size; validate expected schema and identifiers; correlate checkout ID to stored attempt; compare amount and available phone/reference data; independently verify ambiguous success; update transaction/payment/booking atomically; idempotently accept duplicates. Never trust a callback solely because it reaches this URL.
+
+## 8. Transaction history
+
+### `GET /api/v1/users/me/transactions`
+
+- **Purpose / access:** List the current student's M-Pesa attempts and receipt/status history. Student only.
+- **Headers/params:** Session cookie; optional `status`, `from`, `to`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"f12e4567-e89b-12d3-a456-426614174000","payment_id":"e12e4567-e89b-12d3-a456-426614174000","booking_id":"d12e4567-e89b-12d3-a456-426614174000","mpesa_receipt_number":null,"phone_number":"+254***45678","amount":"3750.00","status":"pending","created_at":"2026-08-01T10:00:00Z"}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `500 INTERNAL_ERROR`.
+- **Validation:** Valid status/date range; always scope records through the caller's bookings; mask phone and exclude callback payload.
+
+## 9. Administrative operations
+
+### `GET /api/v1/admin/bookings`
+
+- **Purpose / access:** Search reservation records for operations. Admin only.
+- **Headers/params:** Session cookie; optional `status`, `from`, `to`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"d12e4567-e89b-12d3-a456-426614174000","user_id":"a12e4567-e89b-12d3-a456-426614174000","room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2,"total_amount":"3750.00","currency":"KES","status":"confirmed","payment_status":"succeeded"}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+- **Validation:** Validate status/date range and pagination; return minimum personal data required for administration.
+
+### `GET /api/v1/admin/transactions`
+
+- **Purpose / access:** Search M-Pesa attempts and payment records. Admin only.
+- **Headers/params:** Session cookie; optional `status`, `from`, `to`, `page`, `page_size`; no body.
+- **Success:** `200 OK`; `{"data":[{"id":"f12e4567-e89b-12d3-a456-426614174000","payment_id":"e12e4567-e89b-12d3-a456-426614174000","booking_id":"d12e4567-e89b-12d3-a456-426614174000","mpesa_receipt_number":"QAB123XYZ","phone_number":"+254***45678","amount":"3750.00","status":"succeeded","created_at":"2026-08-01T10:00:00Z"}],"meta":{"page":1,"page_size":20,"total":1}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+- **Validation:** Valid status/date range and pagination; mask phone number and exclude raw callback payload/secrets.
+
+### `GET /api/v1/admin/reports/transactions/summary`
+
+- **Purpose / access:** Aggregate transaction totals by status for an administrative date range. Admin only.
+- **Headers/params:** Session cookie; optional `from`, `to` date query; no body.
+- **Success:** `200 OK`; `{"data":{"from":"2026-08-01","to":"2026-08-31","currency":"KES","counts":{"pending":2,"succeeded":18,"failed":1},"amounts":{"succeeded":"67500.00"}}}`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+- **Validation:** Require valid ordered dates when provided; aggregate persisted records using documented status definitions; do not treat pending attempts as revenue.
+
+## Decisions requiring approval before implementation
+
+1. Session-cookie persistence and CSRF mechanism are proposed, not yet deployment-approved. The API examples assume HttpOnly session cookies.
+2. Daraja callback acknowledgment, available verification/reconciliation path, and provider retry behavior must be checked against the exact Daraja product/version before implementation.
+3. Cancellation/refund endpoints and state transitions are omitted because policy is pending.
+4. Automatic expiry duration for unpaid `awaiting_payment` bookings is pending. Until decided, no timer-driven expiration behavior is specified.
+5. Registration/password policy limits, administrator account provisioning, and image hosting/storage method need deployment/product policy; no public admin signup or file-upload endpoint is defined.

@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a change to the approved CampusStay scope.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or user need
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Affected module / owner
+    validations:
+      required: false
