@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import HostelCard from "../components/HostelCard.jsx";
+import HostelFilters from "../components/HostelFilters.jsx";
 import { getHostels } from "../services/hostelApi.js";
 
 const PAGE_SIZE = 20;
 
 export default function HostelListPage() {
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [request, setRequest] = useState(null);
 
@@ -17,15 +20,22 @@ export default function HostelListPage() {
         const result = await getHostels({
           page,
           pageSize: PAGE_SIZE,
+          q: searchTerm,
           signal: controller.signal,
         });
 
         if (!controller.signal.aborted) {
-          setRequest({ page, reloadKey, status: "success", listing: result });
+          setRequest({
+            page,
+            reloadKey,
+            searchTerm,
+            status: "success",
+            listing: result,
+          });
         }
       } catch (error) {
         if (!controller.signal.aborted && error.name !== "AbortError") {
-          setRequest({ page, reloadKey, status: "error" });
+          setRequest({ page, reloadKey, searchTerm, status: "error" });
         }
       }
     }
@@ -35,21 +45,49 @@ export default function HostelListPage() {
     return () => {
       controller.abort();
     };
-  }, [page, reloadKey]);
+  }, [page, reloadKey, searchTerm]);
 
   const currentRequest =
-    request?.page === page && request?.reloadKey === reloadKey
+    request?.page === page &&
+    request?.reloadKey === reloadKey &&
+    request?.searchTerm === searchTerm
       ? request
       : { status: "loading" };
+
+  function submitSearch() {
+    setSearchTerm(searchInput.trim());
+    setPage(1);
+  }
+
+  function clearSearch() {
+    setSearchInput("");
+    setSearchTerm("");
+    setPage(1);
+  }
+
+  const intro = (
+    <section className="hostels-page__intro">
+      <p className="hostels-page__eyebrow">Find your place on campus</p>
+      <h1>Explore hostels</h1>
+      <p>Browse available hostel listings and find the right place to stay.</p>
+    </section>
+  );
+
+  const filters = (
+    <HostelFilters
+      searchTerm={searchInput}
+      onSearchTermChange={setSearchInput}
+      onSubmit={submitSearch}
+      onClear={clearSearch}
+      isSearchActive={Boolean(searchTerm)}
+    />
+  );
 
   if (currentRequest.status === "loading") {
     return (
       <main className="hostels-page">
-        <section className="hostels-page__intro">
-          <p className="hostels-page__eyebrow">Find your place on campus</p>
-          <h1>Explore hostels</h1>
-          <p>Browse available hostel listings and find the right place to stay.</p>
-        </section>
+        {intro}
+        {filters}
         <p className="hostels-state" role="status" aria-live="polite">
           <span className="hostels-state__spinner" aria-hidden="true" />
           Loading hostels…
@@ -61,11 +99,8 @@ export default function HostelListPage() {
   if (currentRequest.status === "error") {
     return (
       <main className="hostels-page">
-        <section className="hostels-page__intro">
-          <p className="hostels-page__eyebrow">Find your place on campus</p>
-          <h1>Explore hostels</h1>
-          <p>Browse available hostel listings and find the right place to stay.</p>
-        </section>
+        {intro}
+        {filters}
         <div className="hostels-state hostels-state--error" role="alert">
           <p>
             We couldn’t load hostel information. Please try again in a moment.
@@ -87,11 +122,8 @@ export default function HostelListPage() {
 
   return (
     <main className="hostels-page">
-      <section className="hostels-page__intro">
-        <p className="hostels-page__eyebrow">Find your place on campus</p>
-        <h1>Explore hostels</h1>
-        <p>Browse available hostel listings and find the right place to stay.</p>
-      </section>
+      {intro}
+      {filters}
 
       {rateLoadFailed && (
         <p className="hostels-notice" role="status">
@@ -102,8 +134,16 @@ export default function HostelListPage() {
 
       {hostels.length === 0 ? (
         <section className="hostels-state hostels-state--empty">
-          <h2>No hostels available yet</h2>
-          <p>Please check back later for new listings.</p>
+          <h2>
+            {searchTerm
+              ? "No matching hostels found"
+              : "No hostels available yet"}
+          </h2>
+          <p>
+            {searchTerm
+              ? "Try a different search term or clear your search."
+              : "Please check back later for new listings."}
+          </p>
         </section>
       ) : (
         <>

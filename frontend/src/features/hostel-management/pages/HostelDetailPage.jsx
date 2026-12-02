@@ -79,6 +79,12 @@ export default function HostelDetailPage({ hostelId }) {
       <p className="hostels-page__eyebrow">{hostel.address}</p>
       <h1>{hostel.name}</h1>
       <p className="hostel-detail__description">{hostel.description}</p>
+      <a
+        className="hostels-button"
+        href={`/hostels/${encodeURIComponent(hostel.id)}/rooms`}
+      >
+        View rooms
+      </a>
     </main>
   );
 }
