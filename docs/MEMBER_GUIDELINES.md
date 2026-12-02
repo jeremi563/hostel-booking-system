@@ -10,8 +10,9 @@
 
 ## Work and ownership
 
-- Work only in your assigned member module unless a shared file has been agreed with its owner.
-- The member directory is the work/ownership area; integrated production code is reviewed into `frontend/` or `backend/`. Do not leave duplicate runtime implementations in both places.
+- Work only in your assigned module paths from `TEAM_RESPONSIBILITIES.md`, and coordinate shared files with their owner.
+- All frontend application code and browser tests must be created under `frontend/`; do not put browser source in a member directory. Member folders retain assignment guides and backend work stubs where applicable.
+- Integrate reviewed backend runtime code into `backend/src/`; do not leave duplicate runtime implementations in member workspaces.
 - Keep the shared API and SQL schema contract unchanged unless a contract change is proposed and approved by all affected owners.
 - Use mock adapters only in tests; do not add them as production fallbacks.
 

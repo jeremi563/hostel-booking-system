@@ -1,6 +1,6 @@
 # CampusStay
 
-CampusStay is a university hostel discovery, reservation, and payment platform. This repository is a collaboration-ready project foundation: its shared architecture, database schema, API contract, setup guidance, and eight member work areas are documented. Member-owned application source placeholders are intentionally empty.
+CampusStay is a university hostel discovery, reservation, and payment platform. This repository is a collaboration-ready project foundation: its shared architecture, database schema, API contract, setup guidance, and eight member work areas are documented. Frontend application source belongs under `frontend/`; member folders document ownership and retain backend work stubs where applicable.
 
 ## Start here
 
@@ -13,12 +13,12 @@ CampusStay is a university hostel discovery, reservation, and payment platform. 
 
 | Path | Purpose |
 | --- | --- |
-| `frontend/` | Vite/React application shell and shared frontend configuration |
+| `frontend/` | Vite/React application, all browser source, styles, and browser tests |
 | `backend/` | Express API shell and shared backend configuration |
 | `database/` | PostgreSQL schema and future migrations |
 | `docs/` | Architecture, API contract, setup, payment, and team documentation |
 | `tests/` | Shared test plan and future cross-module test suites |
-| `members/` | Eight owned module work areas; source placeholders are empty |
+| `members/` | Eight assignment guides and backend module work areas |
 | `scripts/` | Shared development/maintenance scripts |
 
 ## Current decisions
@@ -28,6 +28,10 @@ The initial contract targets one university; platform administrators manage host
 ## Collaboration
 
 `main` is the only shared branch. Each member creates a feature branch from `main` and opens a pull request back to `main`; do not create or use a `develop` branch.
+
+### Frontend ownership
+
+All browser application source and browser end-to-end tests live inside `frontend/`. Member 01 owns the shared shell, layout, and authentication presentation in `frontend/src/`; Member 02 owns hostel UI under `frontend/src/features/hostel-management/`. Their `members/` directories retain assignments and integration guides, not duplicate frontend source.
 
 ## Development status
 

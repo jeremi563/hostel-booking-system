@@ -7,7 +7,7 @@ Member 08 coordinates quality assurance; every feature owner writes focused test
 - **Unit:** deterministic validation, date/amount/status rules, response mapping, and isolated UI behavior.
 - **Integration:** Express route to service/repository against a disposable PostgreSQL database; verify constraints and transaction rollback.
 - **Contract/API:** requests and responses match `API_DOCUMENTATION.md`, including auth/role rules, validation, status codes, and error envelope.
-- **End-to-end:** browser workflow from search through reservation, payment-pending display, callback result, and transaction history.
+- **End-to-end:** browser workflow from search through reservation, payment-pending display, callback result, and transaction history. Browser tests live under `frontend/tests/`; Member 08 owns cross-module E2E coverage.
 - **Payment-provider:** sandbox/manual tests for Daraja request formation; deterministic stubs for callback success, failure, duplicate, malformed, and delayed cases.
 - **Security:** authorization/ownership checks, input bounds, SQL parameterization, session/CSRF behavior, callback correlation, secret/log review, and rate limits.
 

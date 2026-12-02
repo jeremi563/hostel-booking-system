@@ -1,5 +1,6 @@
 # Tasks
 
+- [ ] Keep browser end-to-end tests under `frontend/tests/e2e/`; do not add frontend test source under `members/`.
 - [ ] Establish agreed test runner/tooling with feature owners without unnecessary dependencies.
 - [ ] Add contract tests for all implemented `/api/v1` routes and role/ownership rules.
 - [ ] Test schema migrations, overlap constraints, and multi-record transaction rollback.
