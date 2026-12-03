@@ -1,24 +1,26 @@
 # Database documentation
 
-The PostgreSQL schema is in `database/migrations/001_initial_schema.sql`. The native Node.js `pg` package is the only database driver; SQL is handwritten and parameterized. There is no ORM.
+The PostgreSQL schema is in the ordered SQL files under `database/migrations/`. The native Node.js `pg` package is the only database driver; SQL is handwritten and parameterized. There is no ORM.
 
 ## Tables
 
 | Table | Purpose | Important columns and constraints |
 | --- | --- | --- |
 | `users` | Student and administrator accounts | `id uuid` PK; unique `email`; `password_hash`; name/phone; `role` is `student` or `admin`; timestamps |
+| `auth_sessions` | Revocable server-side browser sessions | HMAC-SHA-256 token hash PK; user FK with cascade; expiry and last-seen timestamps; raw cookie tokens are never stored |
 | `hostels` | University hostel catalog | `id uuid` PK; name, description, address, `image_urls text[]`, active flag; `created_by` FK to `users` |
 | `rooms` | Whole-room inventory and nightly price | `id uuid` PK; `hostel_id` FK; room number unique per hostel; positive `nightly_rate numeric(12,2)`; positive `capacity`; active flag |
 | `bookings` | Room reservation over dates | `id uuid` PK; user and room FKs; `check_in`, `check_out`; guest count; trusted `total_amount`; KES currency; standardized status; no overlapping active date ranges for a room |
 | `payments` | Full payment obligation for one booking | `id uuid` PK; unique `booking_id` FK; amount/currency; payment status; `paid_at` |
 | `mpesa_transactions` | Each M-Pesa STK Push attempt/callback result | `id uuid` PK; `payment_id` FK; provider request IDs; result; unique `checkout_request_id`; unique nullable receipt; phone, amount, status, callback payload and timestamps |
 
-All IDs are generated UUIDs. Migration 001 enables `pgcrypto` for `gen_random_uuid()` and `btree_gist` for the room/date exclusion constraint.
+Application IDs are generated UUIDs. Migration 001 enables `pgcrypto` for `gen_random_uuid()` and `btree_gist` for the room/date exclusion constraint. Migration 002 adds the revocable auth-session store.
 
 ## Relationships
 
 ```mermaid
 erDiagram
+  USERS ||--o{ AUTH_SESSIONS : authenticates
   USERS ||--o{ HOSTELS : creates
   USERS ||--o{ BOOKINGS : makes
   HOSTELS ||--o{ ROOMS : contains
@@ -40,8 +42,9 @@ A payment is the logical amount owed for a booking and is unique per booking. Ea
 ## Constraints, indexes, and integrity
 
 - User email, hostel/room number, payment/booking relation, provider checkout ID, and non-null M-Pesa receipt are unique.
+- Session cookies contain 256-bit random tokens; PostgreSQL stores only a keyed hash using `SESSION_SECRET`, and expiry is enforced on every resolution.
 - Rates, payment amounts, transaction amounts, guest counts, room capacities, and date ranges are constrained to valid positive values.
-- Foreign keys use `ON DELETE RESTRICT` to preserve booking/payment audit history.
+- Domain-record foreign keys use `ON DELETE RESTRICT` to preserve booking/payment audit history; auth sessions cascade when a user is deleted.
 - A partial GiST exclusion constraint blocks overlapping `[check_in, check_out)` ranges for one room while a booking is `awaiting_payment` or `confirmed`.
 - Indexes support active catalog lookups, a user's booking history, booking status/date operations, and payment transaction history/reporting.
 - Amounts use `numeric`, not floating-point. API JSON serializes money as decimal strings.
@@ -62,7 +65,7 @@ Verified on PostgreSQL 18.6 using the disposable `campusstay_test` database:
 | Test | Expected | Actual |
 | --- | --- | --- |
 | Database connection | Successful | Passed |
-| Migration | Six tables created | Passed |
+| Migrations | Seven required tables created | Passed |
 | Duplicate email | Rejected | Passed |
 | Invalid foreign key | Rejected | Passed |
 | Invalid financial/capacity values | Rejected | Passed |

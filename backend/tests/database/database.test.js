@@ -13,11 +13,11 @@ const { default: pool } = await import('../../src/config/database.js');
 const { withTransaction } = await import('../../src/utils/transaction.js');
 
 before(async () => {
-  await pool.query('TRUNCATE mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE');
+  await pool.query('TRUNCATE auth_sessions, mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE');
 });
 
 after(async () => {
-  await pool.query('TRUNCATE mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE');
+  await pool.query('TRUNCATE auth_sessions, mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE');
   await pool.end();
 });
 
@@ -48,17 +48,28 @@ test('PostgreSQL connection pool accepts queries', async () => {
   assert.equal(result.rows[0].database, process.env.CAMPUSSTAY_TEST_DATABASE);
 });
 
-test('migrations create the six required tables', async () => {
+test('migrations create the required feature and auth-session tables', async () => {
   const result = await pool.query(
     `SELECT tablename
      FROM pg_tables
      WHERE schemaname = 'public'
-       AND tablename IN ('users', 'hostels', 'rooms', 'bookings', 'payments', 'mpesa_transactions')
+       AND tablename IN (
+         'users', 'auth_sessions', 'hostels', 'rooms', 'bookings',
+         'payments', 'mpesa_transactions'
+       )
      ORDER BY tablename`
   );
   assert.deepEqual(
     result.rows.map((row) => row.tablename),
-    ['bookings', 'hostels', 'mpesa_transactions', 'payments', 'rooms', 'users']
+    [
+      'auth_sessions',
+      'bookings',
+      'hostels',
+      'mpesa_transactions',
+      'payments',
+      'rooms',
+      'users',
+    ]
   );
 });
 

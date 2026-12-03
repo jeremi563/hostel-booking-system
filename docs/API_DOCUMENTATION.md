@@ -2,7 +2,7 @@
 
 This is the complete initial REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
 
-The contract currently defines **25 endpoints**: authentication/users (5), hostel management (5), room management (5), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3).
+The contract currently defines **25 feature endpoints**: authentication/users (5), hostel management (5), room management (5), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3). Health and readiness are separate infrastructure endpoints.
 
 ## Conventions applying to every endpoint
 
@@ -23,6 +23,12 @@ The contract currently defines **25 endpoints**: authentication/users (5), hoste
 - **Success:** `200 OK`; `{"status":"ok","database":"connected"}`.
 - **Errors:** `503 Service Unavailable`; `{"status":"error","database":"disconnected"}`.
 - **Security:** The response must not expose database credentials, hostnames, usernames, or internal connection details.
+
+### `GET /api/v1/ready`
+
+- **Purpose / access:** Verify PostgreSQL connectivity and that the required CampusStay schema, including `auth_sessions`, is present. Public infrastructure check.
+- **Success:** `200 OK`; `{"status":"ready","database":"connected","schema":"ready"}`.
+- **Errors:** `503 Service Unavailable`; a generic status body reports database connectivity and schema readiness without exposing SQL or missing object details.
 
 ## 1. Authentication and users
 
