@@ -7,7 +7,7 @@
 // HOW TO MOUNT IT (done in backend/src/app.js, which is not Member 07's file):
 //
 //     import { createTransactionRouter } from "<path>/transaction.routes.js";
-//     app.use("/api/v1", authenticationMiddleware);          // Member 03: sets req.user
+//     app.use("/api/v1", authenticationMiddleware);          // Member 03: sets req.auth
 //     app.use("/api/v1", createTransactionRouter(pool));     // pool: Member 05's pg pool
 //
 // The full URLs below are written out here (instead of mounting this router

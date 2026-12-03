@@ -1,4 +1,16 @@
 const bookingService = require('../services/booking.service');
+const { randomUUID } = require('node:crypto');
+
+function sendError(req, res, status, code, message) {
+    return res.status(status).json({
+        error: {
+            code,
+            message,
+            details: [],
+            request_id: req.id || `req_${randomUUID()}`
+        }
+    });
+}
 
 /**
  * The Manager.
@@ -6,12 +18,16 @@ const bookingService = require('../services/booking.service');
  */
 const createBooking = async (req, res) => {
     try {
-        // 1. Get the user ID from the session (Member 3's auth middleware will provide this)
-        // For now, we will mock it so we can test our logic.
-        const userId = req.user ? req.user.id : '00000000-0000-0000-0000-000000000000'; 
+        if (!req.auth || typeof req.auth.userId !== 'string' || !req.auth.userId) {
+            return sendError(req, res, 401, 'UNAUTHENTICATED', 'Authentication is required.');
+        }
 
-        // 2. Get the booking data from the frontend request
-        const bookingData = req.body; 
+        if (req.auth.role !== 'student') {
+            return sendError(req, res, 403, 'FORBIDDEN', 'You do not have permission to create a booking.');
+        }
+
+        const userId = req.auth.userId;
+        const bookingData = req.body;
         
         // 3. Start a database transaction (so if something fails, it rolls back)
         // Note: We will need Member 5's actual DB client here. For now, we mock it.

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 
-process.env.PGDATABASE = 'campusstay_test';
+if (
+  process.env.CAMPUSSTAY_TEST_MODE !== '1' ||
+  !process.env.CAMPUSSTAY_TEST_DATABASE ||
+  process.env.PGDATABASE !== process.env.CAMPUSSTAY_TEST_DATABASE
+) {
+  throw new Error('Run database tests through `npm run test:db` on an isolated local test database.');
+}
 
 const { default: pool } = await import('../../src/config/database.js');
 const { withTransaction } = await import('../../src/utils/transaction.js');
@@ -39,10 +45,10 @@ async function createFixtures() {
 
 test('PostgreSQL connection pool accepts queries', async () => {
   const result = await pool.query('SELECT current_database() AS database');
-  assert.equal(result.rows[0].database, 'campusstay_test');
+  assert.equal(result.rows[0].database, process.env.CAMPUSSTAY_TEST_DATABASE);
 });
 
-test('migration creates the six required tables', async () => {
+test('migrations create the six required tables', async () => {
   const result = await pool.query(
     `SELECT tablename
      FROM pg_tables
@@ -277,7 +283,10 @@ test('invalid booking dates and duplicate M-Pesa receipts are rejected', async (
 
 test('database isolation keeps test writes outside the development database', async () => {
   const testDatabase = await pool.query('SELECT current_database()');
-  assert.equal(testDatabase.rows[0].current_database, 'campusstay_test');
+  assert.equal(
+    testDatabase.rows[0].current_database,
+    process.env.CAMPUSSTAY_TEST_DATABASE,
+  );
 
   const result = await pool.query(
     `INSERT INTO users (email, password_hash, first_name, last_name)

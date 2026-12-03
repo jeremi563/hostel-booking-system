@@ -1,4 +1,6 @@
 
+import { randomUUID } from "node:crypto";
+
 /**
  * CampusStay - Member 03: Authentication & Users
  *
@@ -20,6 +22,17 @@ export class AuthenticationError extends Error {
   }
 }
 
+function sendAuthenticationError(req, res, error) {
+  return res.status(error.statusCode).json({
+    error: {
+      code: error.code,
+      message: error.message,
+      details: [],
+      request_id: req.id ?? `req_${randomUUID()}`,
+    },
+  });
+}
+
 export function createAuthenticationMiddleware({
   sessionService,
   getSessionId,
@@ -29,29 +42,46 @@ export function createAuthenticationMiddleware({
   }
 
   async function authenticate(req, res, next) {
+    const sessionId = getSessionId(req);
+
+    if (!sessionId) {
+      return sendAuthenticationError(req, res, new AuthenticationError());
+    }
+
+    let session;
     try {
-      const sessionId = getSessionId(req);
-
-      if (!sessionId) {
-        throw new AuthenticationError();
-      }
-
-      const session = await sessionService.resolve(sessionId);
-
-      if (!session || !session.userId || !session.role) {
-        throw new AuthenticationError();
-      }
-
-      req.auth = {
-        userId: session.userId,
-        sessionId: session.id ?? sessionId,
-        role: session.role,
-      };
-
-      return next();
-    }     } catch (error) {
+      session = await sessionService.resolve(sessionId);
+    } catch (error) {
       return next(error);
     }
+
+    if (
+      !session ||
+      typeof session.userId !== "string" ||
+      session.userId.length === 0
+    ) {
+      return sendAuthenticationError(req, res, new AuthenticationError());
+    }
+
+    if (!["student", "admin"].includes(session.role)) {
+      return sendAuthenticationError(
+        req,
+        res,
+        new AuthenticationError(
+          "You do not have permission to perform this action.",
+          403,
+          "FORBIDDEN",
+        ),
+      );
+    }
+
+    req.auth = {
+      userId: session.userId,
+      sessionId: session.id ?? sessionId,
+      role: session.role,
+    };
+
+    return next();
   }
 
   function requireRole(...allowedRoles) {
@@ -63,12 +93,18 @@ export function createAuthenticationMiddleware({
     }
 
     return function authorizeRole(req, res, next) {
-      if (!req.auth) {
-        return next(new AuthenticationError());
+      if (
+        !req.auth ||
+        typeof req.auth.userId !== "string" ||
+        req.auth.userId.length === 0
+      ) {
+        return sendAuthenticationError(req, res, new AuthenticationError());
       }
 
       if (!allowedRoles.includes(req.auth.role)) {
-        return next(
+        return sendAuthenticationError(
+          req,
+          res,
           new AuthenticationError(
             "You do not have permission to perform this action.",
             403,
