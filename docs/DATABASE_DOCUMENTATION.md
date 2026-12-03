@@ -13,7 +13,7 @@ The PostgreSQL schema is in `database/migrations/001_initial_schema.sql`. The na
 | `payments` | Full payment obligation for one booking | `id uuid` PK; unique `booking_id` FK; amount/currency; payment status; `paid_at` |
 | `mpesa_transactions` | Each M-Pesa STK Push attempt/callback result | `id uuid` PK; `payment_id` FK; provider request IDs; result; unique `checkout_request_id`; unique nullable receipt; phone, amount, status, callback payload and timestamps |
 
-All IDs are generated UUIDs. `gen_random_uuid()` is built into supported modern PostgreSQL versions. `btree_gist` is enabled for the room/date exclusion constraint.
+All IDs are generated UUIDs. Migration 001 enables `pgcrypto` for `gen_random_uuid()` and `btree_gist` for the room/date exclusion constraint.
 
 ## Relationships
 
@@ -54,3 +54,25 @@ Core entities are separated by responsibility. Hostel images are stored as a sim
 ## Migration policy
 
 Migrations are ordered, reviewed SQL files. Apply them to an empty development database with `psql`; do not edit an already-applied migration. Add a forward migration for changes. Production rollout, backup, rollback, and the automatic `awaiting_payment` expiry duration require deployment decisions.
+
+## Integration test results
+
+Verified on PostgreSQL 18.6 using the disposable `campusstay_test` database:
+
+| Test | Expected | Actual |
+| --- | --- | --- |
+| Database connection | Successful | Passed |
+| Migration | Six tables created | Passed |
+| Duplicate email | Rejected | Passed |
+| Invalid foreign key | Rejected | Passed |
+| Invalid financial/capacity values | Rejected | Passed |
+| Overlapping booking | Rejected | Passed |
+| Adjacent booking | Accepted | Passed |
+| Duplicate checkout ID | Rejected | Passed |
+| Successful transaction | Committed | Passed |
+| Failed transaction | Rolled back | Passed |
+| Concurrent booking | No double booking | Passed |
+| Payment uniqueness | Rejected duplicate booking payment | Passed |
+| Invalid booking dates | Rejected | Passed |
+| Duplicate M-Pesa receipt | Rejected | Passed |
+| Database isolation | Test database isolated | Passed |
