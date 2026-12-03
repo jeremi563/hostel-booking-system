@@ -29,11 +29,11 @@ This is the single source of truth for frontend/backend integration. All applica
 ## Standardized state
 
 - Booking: `awaiting_payment | confirmed | cancelled | expired`
-- Payment: `pending | processing | succeeded | failed | cancelled | refunded`
-- M-Pesa transaction: `pending | succeeded | failed | cancelled | unknown`
+- Payment obligation: `pending | processing | succeeded | failed | cancelled | refunded`
+- M-Pesa attempt: `pending | succeeded | failed | cancelled | unknown`; `reconciliation_required` is a separate persisted flag.
 - User role: `student | admin`
 
-User cancellation/refund transitions remain subject to policy approval. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); an operational expiry job may expire due bookings only when no unresolved provider attempt exists.
+User cancellation/refund transitions remain subject to policy approval. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); an operational expiry job may expire due bookings only when no pending, unknown, or succeeded provider attempt exists. STK initiation persists a pending attempt before contacting Daraja.
 
 ## Request and response shapes
 
@@ -47,7 +47,7 @@ Payment objects contain `id`, `booking_id`, `amount`, `currency`, `status`, `pai
 
 ## Callback and state invariants
 
-The callback route is publicly reachable by Safaricom and excluded from user-session authentication. Only a callback correlated to a persisted checkout request may mutate state. Validate callback shape and expected payment amount/phone/identifiers; where the callback is ambiguous, retain `unknown`/pending and reconcile rather than mark paid. Apply successful transaction, payment, and booking changes atomically and idempotently. An STK request accepted response is pending, not proof of payment.
+The callback route is publicly reachable by Daraja and excluded from user-session authentication. Daraja callbacks are not cryptographically signed in this integration; correlate checkout and merchant request IDs and independently query STK status before changing state. Validate callback amount and phone against persisted values, require a valid unique receipt, and retain unresolved attempts for reconciliation rather than marking them paid. Apply verified attempt/payment/booking changes atomically and idempotently. A late verified payment is recorded but never revives an expired booking; flag it for manual review. An STK request accepted response is pending, not proof of payment.
 
 ## Endpoint catalog
 

@@ -1,23 +1,73 @@
-import { Router } from 'express';
-import {
-  startStkPush,
-  mpesaCallback,
-  getPayment,
-} from '../controllers/payment.controller.js';
+import { createPaymentController } from "../controllers/payment.controller.js";
 
-export function createPaymentRoutes({ authenticate }) {
-  if (typeof authenticate !== 'function') {
-    throw new Error('createPaymentRoutes requires an authenticate middleware');
+export function createPaymentRoutes({
+  createRouter,
+  db,
+  withTransaction,
+  authenticate,
+  requireRole,
+  protectStateChange,
+  provider,
+}) {
+  if (
+    typeof createRouter !== "function" ||
+    !db ||
+    typeof db.query !== "function" ||
+    typeof db.connect !== "function" ||
+    typeof withTransaction !== "function" ||
+    typeof authenticate !== "function" ||
+    typeof requireRole !== "function" ||
+    typeof protectStateChange !== "function" ||
+    !provider ||
+    typeof provider.initiateStkPush !== "function" ||
+    typeof provider.queryStkPush !== "function"
+  ) {
+    throw new Error("Payment routes require shared database, auth, transaction, and provider dependencies.");
   }
 
-  const router = Router();
+  const router = createRouter();
+  const controller = createPaymentController({
+    db,
+    withTransaction,
+    provider,
+  });
+  const studentMutation = [
+    authenticate,
+    protectStateChange,
+    requireRole("student"),
+  ];
+  const adminMutation = [
+    authenticate,
+    protectStateChange,
+    requireRole("admin"),
+  ];
 
-  // Public: called by Safaricom, no user login
-  router.post('/mpesa/callback', mpesaCallback);
-
-  // Logged-in users only
-  router.post('/:paymentId/mpesa-stk-push', authenticate, startStkPush);
-  router.get('/:paymentId', authenticate, getPayment);
+  router.post(
+    "/payments/mpesa/callback",
+    controller.mpesaCallback,
+  );
+  router.post(
+    "/payments/:paymentId/mpesa-stk-push",
+    ...studentMutation,
+    controller.startStkPush,
+  );
+  router.get(
+    "/payments/:paymentId/attempts/:attemptId",
+    authenticate,
+    controller.getPaymentAttempt,
+  );
+  router.get("/payments/:paymentId", authenticate, controller.getPayment);
+  router.post(
+    "/admin/payment-attempts/:attemptId/reconcile",
+    ...adminMutation,
+    controller.reconcilePaymentAttempt,
+  );
+  router.get(
+    "/admin/payment-reconciliation",
+    authenticate,
+    requireRole("admin"),
+    controller.listReconciliationRequired,
+  );
 
   return router;
 }

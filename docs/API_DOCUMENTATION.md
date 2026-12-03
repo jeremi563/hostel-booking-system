@@ -2,7 +2,7 @@
 
 This is the complete REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
 
-The contract currently defines **28 feature endpoints**: authentication/users (5), hostel management (6), room management (6), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (4). Health and readiness are separate infrastructure endpoints.
+The contract currently defines **31 feature endpoints**: authentication/users (5), hostel management (6), room management (6), bookings (3), payment status/attempt status (2), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (6). Health and readiness are separate infrastructure endpoints.
 
 ## Conventions applying to every endpoint
 
@@ -12,7 +12,7 @@ The contract currently defines **28 feature endpoints**: authentication/users (5
 - Dates use `YYYY-MM-DD`; timestamps use ISO 8601 UTC. Money is a decimal string in KES.
 - List query parameters: `page` (1-based, default 1), `page_size` (default 20, maximum 100). A list response is `{ "data": [], "meta": { "page": 1, "page_size": 20, "total": 0 } }`.
 - Errors use `{ "error": { "code": "...", "message": "...", "details": [], "request_id": "..." } }`. Examples: `{"error":{"code":"VALIDATION_ERROR","message":"Request validation failed.","details":[{"field":"email","issue":"must be valid"}],"request_id":"req_example"}}`.
-- Common errors: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. External provider failures may return `502 PROVIDER_ERROR`.
+- Common errors: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. External provider failures or missing Daraja configuration may return `502`/`503 PROVIDER_ERROR`.
 - “No body” means no request body. IDs in paths are UUID strings. Pagination and validation requirements apply even if omitted from an endpoint-specific list.
 
 ## Infrastructure health
@@ -214,20 +214,28 @@ Bookings are reserved and priced in one PostgreSQL transaction. The database exc
 
 - **Purpose / access:** Read authoritative payment status. Owning student or admin.
 - **Headers/params:** Session cookie; UUID path; no query/body.
-- **Success:** `200 OK`; `{"data":{"id":"e12e4567-e89b-12d3-a456-426614174000","booking_id":"d12e4567-e89b-12d3-a456-426614174000","amount":"3750.00","currency":"KES","status":"pending","paid_at":null,"created_at":"2026-08-01T10:00:00Z"}}`.
+- **Success:** `200 OK`; returns the payment amount/status and linked booking status in a `data` envelope.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
-- **Validation:** Require UUID; enforce owner scope through booking; client polling must be rate-limited.
+- **Validation:** Require UUID; enforce owner scope through booking; admins may read any payment. `processing` means an attempt is underway or unresolved, not that payment succeeded.
+
+### `GET /api/v1/payments/{payment_id}/attempts/{attempt_id}`
+
+- **Purpose / access:** Read one M-Pesa attempt. Payment owner or admin.
+- **Headers/params:** Session cookie; payment and attempt UUIDs; no query/body.
+- **Success:** `200 OK`; returns attempt ID, payment ID, amount, attempt status, checkout request ID, result code, reconciliation flag, and receipt only after verified success.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Student access is scoped through the booking owner; another user's attempt returns `404`.
 
 ## 6. M-Pesa STK Push
 
 ### `POST /api/v1/payments/{payment_id}/mpesa-stk-push`
 
 - **Purpose / access:** Request an STK prompt for the persisted full payment. Owning student only.
-- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID path.
+- **Headers/params:** Session cookie, CSRF/origin protection, JSON; UUID path; required `Idempotency-Key` header (8–128 safe characters).
 - **Body:** `{"phone_number":"+254712345678"}`.
-- **Success:** `202 Accepted`; `{"data":{"payment_id":"e12e4567-e89b-12d3-a456-426614174000","transaction_id":"f12e4567-e89b-12d3-a456-426614174000","status":"pending","checkout_request_id":"ws_CO_01012026100000000000000000","message":"Payment prompt requested; awaiting provider confirmation."}}`.
-- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `502 PROVIDER_ERROR`, `500 INTERNAL_ERROR`.
-- **Validation:** Require valid normalized phone; payment belongs to caller and is payable; amount/receipt/reference are server-derived; limit repeated pending requests. Do not mark the payment or booking successful on acceptance.
+- **Success:** `202 Accepted`; response includes `payment_id`, `attempt_id`, `status: "pending"`, server-derived amount, and provider checkout ID when available. Repeating the same key and phone returns the same attempt; a different key while an attempt is pending/unknown returns `409`.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `502 PROVIDER_ERROR`, `503 PROVIDER_ERROR`, `500 INTERNAL_ERROR`.
+- **Validation:** Require a normalized Kenyan mobile number; payment belongs to caller and its booking is awaiting payment; amount/reference/shortcode/callback URL are server-derived. STK Push accepts whole-KES amounts only; fractional-KES obligations are rejected rather than rounded. Persist a pending attempt before the network request. A timeout returns `202` with `status: "unknown"` and `reconciliation_required: true`; do not retry an uncertain attempt using a new key. Request acceptance is not proof of payment.
 
 ## 7. Payment callbacks
 
@@ -236,9 +244,9 @@ Bookings are reserved and priced in one PostgreSQL transaction. The database exc
 - **Purpose / access:** Receive asynchronous Daraja STK Push result. Public provider callback; no user session. Public reachability is required and does not mean callbacks are trusted.
 - **Headers/params:** `Content-Type: application/json`; no query/path parameters beyond fixed path.
 - **Body:** Daraja callback envelope, for example `{"Body":{"stkCallback":{"MerchantRequestID":"29115-34620561-1","CheckoutRequestID":"ws_CO_01012026100000000000000000","ResultCode":0,"ResultDesc":"The service request is processed successfully","CallbackMetadata":{"Item":[{"Name":"Amount","Value":3750},{"Name":"MpesaReceiptNumber","Value":"QAB123XYZ"},{"Name":"PhoneNumber","Value":254712345678}]}}}}`.
-- **Success:** `200 OK`; `{"ResultCode":0,"ResultDesc":"Accepted"}` after safely handled/durably recorded callback. Exact provider acknowledgment contract must be verified against the selected Daraja version.
+- **Success:** `200 OK`; `{"ResultCode":0,"ResultDesc":"Accepted"}` after durable processing or safe recording as unresolved. Daraja acknowledgment/retry behavior must be confirmed for the configured product/version.
 - **Errors:** Malformed/unmatched callbacks must not mutate payment state; use provider-compatible acknowledgment where needed, while recording an observable internal error. Internal `500` is appropriate only when durable handling failed and provider retry semantics are confirmed. The callback sender does not receive application error details.
-- **Validation:** Bound body size; validate expected schema and identifiers; correlate checkout ID to stored attempt; compare amount and available phone/reference data; independently verify ambiguous success; update transaction/payment/booking atomically; idempotently accept duplicates. Never trust a callback solely because it reaches this URL.
+- **Validation:** Bound body size; validate required structure; correlate both checkout and merchant request IDs; independently query Daraja STK status before changing state; compare result codes, callback amount, and phone to persisted values; require a valid unique receipt; update attempt/payment/booking atomically; idempotently accept duplicates. Unknown or mismatched callbacks never confirm a booking. Daraja does not provide a documented cryptographic callback signature in this integration; public reachability and source IP are not treated as authentication.
 
 ## 8. Transaction history
 
@@ -259,6 +267,21 @@ Bookings are reserved and priced in one PostgreSQL transaction. The database exc
 - **Success:** `200 OK`; `{"data":[{"id":"d12e4567-e89b-12d3-a456-426614174000","user_id":"a12e4567-e89b-12d3-a456-426614174000","room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2,"total_amount":"3750.00","currency":"KES","status":"confirmed","payment_status":"succeeded"}],"meta":{"page":1,"page_size":20,"total":1}}`.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
 - **Validation:** Validate status/date range, hostel UUID, and pagination; return minimum personal data required for administration.
+
+### `GET /api/v1/admin/payment-reconciliation`
+
+- **Purpose / access:** List payment attempts explicitly flagged for manual reconciliation. Admin only.
+- **Headers/params:** Session cookie; no query/body.
+- **Success:** `200 OK`; returns a bounded list of attempt, payment, and booking IDs/statuses, amount, checkout ID, and result code. No phone number or raw callback payload is included.
+- **Errors:** `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+
+### `POST /api/v1/admin/payment-attempts/{attempt_id}/reconcile`
+
+- **Purpose / access:** Query Daraja status for a persisted attempt and safely apply an independently verified result. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection; attempt UUID; no query/body.
+- **Success:** `200 OK`; returns the reconciliation outcome. A provider result without settlement details remains flagged for manual review.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `502 PROVIDER_ERROR`, `500 INTERNAL_ERROR`.
+- **Validation:** Requires stored provider checkout and merchant request IDs. Attempts without a checkout ID after a request timeout cannot be queried automatically and require manual provider-side investigation; do not resend the STK request.
 
 ### `POST /api/v1/admin/bookings/{booking_id}/expire`
 
@@ -289,6 +312,8 @@ Bookings are reserved and priced in one PostgreSQL transaction. The database exc
 1. Session-cookie persistence and CSRF mechanism are proposed, not yet deployment-approved. The API examples assume HttpOnly session cookies.
 2. Daraja callback acknowledgment, available verification/reconciliation path, and provider retry behavior must be checked against the exact Daraja product/version before implementation.
 3. Cancellation/refund endpoints and state transitions are omitted because policy is pending.
-4. The configurable payment window defaults to 15 minutes; set `BOOKING_PAYMENT_WINDOW_MINUTES` (1–10080) to override it. Run `npm run bookings:expire` periodically from a supervised scheduler. Expiry is idempotent and skips unresolved provider attempts.
-5. Before mounting/enabling the Member 06 STK initiation routes, coordinate payment-attempt creation/state reservation with expiry. An initiation already in flight can otherwise race expiry before the provider attempt is persisted.
-6. Registration/password policy limits, administrator account provisioning, and image hosting/storage method need deployment/product policy; no public admin signup or file-upload endpoint is defined.
+4. The configurable payment window defaults to 15 minutes; set `BOOKING_PAYMENT_WINDOW_MINUTES` (1–10080) to override it. Run `npm run bookings:expire` periodically from a supervised scheduler. Expiry is idempotent and skips pending/unknown/succeeded provider attempts. Payment attempts are committed before Daraja is called, so expiry sees and preserves in-flight attempts.
+5. A provider-confirmed payment for an already expired booking is recorded as a succeeded payment/attempt, but the booking remains expired and the attempt is flagged for manual reconciliation. No automatic refund is performed.
+6. STK Push Query independently confirms checkout/merchant correlation and provider result. The query response does not always return settlement metadata; when amount, phone, or receipt data cannot be independently corroborated, the attempt remains unresolved. Callbacks have no cryptographic signature validation.
+7. An STK request that times out before a checkout ID is returned is never retried automatically. It remains reserved for manual provider-side investigation because Daraja offers no idempotency key for the outbound request.
+8. Registration/password policy limits, administrator account provisioning, and image hosting/storage method need deployment/product policy; no public admin signup or file-upload endpoint is defined.

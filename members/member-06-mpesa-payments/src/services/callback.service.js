@@ -1,114 +1,304 @@
-export function parseCallback(body) {
-  const cb = body?.Body?.stkCallback;
+import { paymentError } from "../errors.js";
+import * as repository from "../repositories/payment.repository.js";
+import { processVerifiedOutcome } from "./daraja.service.js";
 
-  if (!cb || !cb.CheckoutRequestID || typeof cb.ResultCode !== 'number') {
-    return null; // malformed, ignore it
+function readUniqueMetadata(items, name) {
+  const matches = items.filter((item) => item?.Name === name);
+  if (matches.length !== 1) {
+    return null;
+  }
+  return matches[0].Value ?? null;
+}
+
+export function parseCallback(body) {
+  const callback = body?.Body?.stkCallback;
+  if (
+    !callback ||
+    typeof callback !== "object" ||
+    typeof callback.CheckoutRequestID !== "string" ||
+    callback.CheckoutRequestID.length > 128 ||
+    typeof callback.MerchantRequestID !== "string" ||
+    callback.MerchantRequestID.length > 128 ||
+    !Number.isSafeInteger(callback.ResultCode) ||
+    callback.ResultCode < 0
+  ) {
+    return null;
   }
 
   const result = {
-    checkoutRequestId: cb.CheckoutRequestID,
-    resultCode: cb.ResultCode,
-    resultDesc: cb.ResultDesc,
-    status: cb.ResultCode === 0 ? 'succeeded' : 'failed',
-    receipt: null,
+    checkoutRequestId: callback.CheckoutRequestID,
+    merchantRequestId: callback.MerchantRequestID,
+    resultCode: callback.ResultCode,
+    resultDescription:
+      typeof callback.ResultDesc === "string"
+        ? callback.ResultDesc.slice(0, 256)
+        : "",
     amount: null,
+    receipt: null,
+    phone: null,
   };
-
-  if (cb.ResultCode === 0) {
-    const items = cb.CallbackMetadata?.Item ?? [];
-    const get = (name) => items.find((i) => i.Name === name)?.Value ?? null;
-    result.receipt = get('MpesaReceiptNumber');
-    result.amount = get('Amount');
+  if (callback.ResultCode === 0) {
+    const items = callback.CallbackMetadata?.Item;
+    if (!Array.isArray(items) || items.length > 32) {
+      return result;
+    }
+    result.amount = readUniqueMetadata(items, "Amount");
+    result.receipt = readUniqueMetadata(items, "MpesaReceiptNumber");
+    result.phone = readUniqueMetadata(items, "PhoneNumber");
   }
-
   return result;
 }
 
-export async function processCallback(db, body) {
-  const cb = parseCallback(body);
-  if (!cb) return { outcome: 'ignored_malformed' };
+function safeCallbackData(callback) {
+  return {
+    checkout_request_id: callback.checkoutRequestId,
+    merchant_request_id: callback.merchantRequestId,
+    result_code: callback.resultCode,
+    amount: callback.amount,
+    receipt: callback.receipt,
+  };
+}
 
-  await db.query('BEGIN');
-  try {
-    const found = await db.query(
-      'SELECT id, payment_id, amount, status FROM mpesa_transactions WHERE checkout_request_id = $1 FOR UPDATE',
-      [cb.checkoutRequestId]
-    );
-    const tx = found.rows[0];
-    if (!tx) {
-      await db.query('ROLLBACK');
-      return { outcome: 'ignored_unknown' };
+async function retainUncertainCallback(db, attempt, callback, withTransaction, reason) {
+  return withTransaction(async (client) => {
+    const context = await repository.lockAttemptContext(client, attempt.id);
+    if (!context?.attempt) {
+      return { outcome: "ignored_unknown" };
     }
-    if (tx.status !== 'pending') {
-      await db.query('ROLLBACK');
-      return { outcome: 'duplicate' };
+    if (context.attempt.status === "succeeded") {
+      return { outcome: "duplicate" };
     }
-
-    const pay = await db.query(
-      'SELECT id, booking_id FROM payments WHERE id = $1 FOR UPDATE',
-      [tx.payment_id]
-    );
-    const payment = pay.rows[0];
-
-    const safePayload = JSON.stringify({
-      resultCode: cb.resultCode,
-      resultDesc: cb.resultDesc,
-      amount: cb.amount,
+    await repository.updateAttemptFromCallback(client, attempt.id, {
+      status: "unknown",
+      resultCode: callback.resultCode,
+      resultDescription: reason,
+      receipt: null,
+      callbackPayload: safeCallbackData(callback),
+      reconciliationRequired: true,
     });
+    return { outcome: "needs_reconciliation" };
+  }, db);
+}
 
-    if (cb.status === 'succeeded') {
-      const amountOk = Number(cb.amount) === Number(tx.amount);
-      if (!amountOk || !cb.receipt) {
-        await db.query(
-          `UPDATE mpesa_transactions
-             SET status = 'unknown', result_code = $2, result_description = $3,
-                 callback_payload = $4, updated_at = now()
-           WHERE id = $1`,
-          [tx.id, cb.resultCode, cb.resultDesc, safePayload]
-        );
-        await db.query('COMMIT');
-        return { outcome: 'needs_review' };
-      }
-
-      await db.query(
-        `UPDATE mpesa_transactions
-           SET status = 'succeeded', result_code = $2, result_description = $3,
-               mpesa_receipt_number = $4, callback_payload = $5,
-               completed_at = now(), updated_at = now()
-         WHERE id = $1`,
-        [tx.id, cb.resultCode, cb.resultDesc, cb.receipt, safePayload]
-      );
-      await db.query(
-        `UPDATE payments SET status = 'succeeded', paid_at = now(), updated_at = now()
-         WHERE id = $1 AND status IN ('pending', 'processing', 'failed')`,
-        [payment.id]
-      );
-      await db.query(
-        `UPDATE bookings SET status = 'confirmed', updated_at = now()
-         WHERE id = $1 AND status = 'awaiting_payment'`,
-        [payment.booking_id]
-      );
-      await db.query('COMMIT');
-      return { outcome: 'succeeded' };
-    }
-
-    const txStatus = cb.resultCode === 1032 ? 'cancelled' : 'failed';
-    await db.query(
-      `UPDATE mpesa_transactions
-         SET status = $2, result_code = $3, result_description = $4,
-             callback_payload = $5, completed_at = now(), updated_at = now()
-       WHERE id = $1`,
-      [tx.id, txStatus, cb.resultCode, cb.resultDesc, safePayload]
-    );
-    await db.query(
-      `UPDATE payments SET status = 'failed', updated_at = now()
-       WHERE id = $1 AND status IN ('pending', 'processing')`,
-      [payment.id]
-    );
-    await db.query('COMMIT');
-    return { outcome: txStatus };
-  } catch (err) {
-    await db.query('ROLLBACK');
-    throw err;
+export async function processCallback(db, body, withTransaction, provider) {
+  const callback = parseCallback(body);
+  if (!callback) {
+    return { outcome: "ignored_malformed" };
   }
+
+  const attempt = await repository.findAttemptByCheckoutId(
+    db,
+    callback.checkoutRequestId,
+  );
+  if (!attempt) {
+    return { outcome: "ignored_unknown" };
+  }
+  if (callback.merchantRequestId !== attempt.merchant_request_id) {
+    return { outcome: "ignored_mismatch" };
+  }
+  if (attempt.status === "succeeded") {
+    return { outcome: "duplicate" };
+  }
+
+  let verification;
+  try {
+    verification = await provider.queryStkPush({
+      checkoutRequestId: callback.checkoutRequestId,
+      merchantRequestId: callback.merchantRequestId,
+    });
+  } catch {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      callback,
+      withTransaction,
+      "Daraja verification was unavailable; reconciliation is required.",
+    );
+  }
+
+  const verifiedResultCode = Number(verification.ResultCode);
+  const correlationMatches =
+    verification.CheckoutRequestID === callback.checkoutRequestId &&
+    verification.MerchantRequestID === callback.merchantRequestId &&
+    Number.isSafeInteger(verifiedResultCode) &&
+    verifiedResultCode >= 0 &&
+    (verification.ResponseCode === undefined ||
+      String(verification.ResponseCode) === "0") &&
+    verifiedResultCode === callback.resultCode;
+  if (!correlationMatches) {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      callback,
+      withTransaction,
+      "Callback and Daraja verification did not correlate.",
+    );
+  }
+
+  const amount =
+    verification.Amount === undefined ? callback.amount : verification.Amount;
+  const receipt =
+    verification.MpesaReceiptNumber === undefined
+      ? callback.receipt
+      : verification.MpesaReceiptNumber;
+  const phone =
+    verification.PhoneNumber === undefined
+      ? callback.phone
+      : verification.PhoneNumber;
+  const callbackAmountMatches =
+    verification.Amount === undefined ||
+    callback.amount === null ||
+    Number(verification.Amount) === Number(callback.amount);
+  const callbackReceiptMatches =
+    verification.MpesaReceiptNumber === undefined ||
+    callback.receipt === null ||
+    verification.MpesaReceiptNumber === callback.receipt;
+  const callbackPhoneMatches =
+    verification.PhoneNumber === undefined ||
+    callback.phone === null ||
+    String(verification.PhoneNumber).replace(/\D/g, "") ===
+      String(callback.phone).replace(/\D/g, "");
+  if (
+    !callbackAmountMatches ||
+    !callbackReceiptMatches ||
+    !callbackPhoneMatches
+  ) {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      callback,
+      withTransaction,
+      "Callback settlement details were incomplete or did not match Daraja verification.",
+    );
+  }
+
+  return processVerifiedOutcome(
+    db,
+    {
+      ...callback,
+      amount,
+      receipt,
+      phone,
+    },
+    withTransaction,
+  );
+}
+
+export async function reconcileAttempt(
+  db,
+  attemptId,
+  withTransaction,
+  provider,
+) {
+  const attempt = await repository.findAttemptForAdmin(db, attemptId);
+  if (!attempt) {
+    throw paymentError(404, "NOT_FOUND", "Payment attempt not found.");
+  }
+  if (!attempt.checkout_request_id || !attempt.merchant_request_id) {
+    throw paymentError(
+      409,
+      "CONFLICT",
+      "The attempt has no provider correlation identifiers; manual review is required.",
+    );
+  }
+
+  let verification;
+  try {
+    verification = await provider.queryStkPush({
+      checkoutRequestId: attempt.checkout_request_id,
+      merchantRequestId: attempt.merchant_request_id,
+    });
+  } catch {
+    throw paymentError(
+      502,
+      "PROVIDER_ERROR",
+      "Daraja payment status could not be verified.",
+    );
+  }
+  if (
+    verification.CheckoutRequestID !== attempt.checkout_request_id ||
+    verification.MerchantRequestID !== attempt.merchant_request_id ||
+    (verification.ResponseCode !== undefined &&
+      String(verification.ResponseCode) !== "0")
+  ) {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      {
+        checkoutRequestId: attempt.checkout_request_id,
+        merchantRequestId: attempt.merchant_request_id,
+        resultCode: Number.isSafeInteger(Number(verification.ResultCode))
+          ? Number(verification.ResultCode)
+          : -1,
+        amount: verification.Amount ?? null,
+        receipt: verification.MpesaReceiptNumber ?? null,
+      },
+      withTransaction,
+      "Daraja reconciliation response did not correlate.",
+    );
+  }
+
+  const resultCode = Number(verification.ResultCode);
+  if (!Number.isSafeInteger(resultCode) || resultCode < 0) {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      {
+        checkoutRequestId: attempt.checkout_request_id,
+        merchantRequestId: attempt.merchant_request_id,
+        resultCode: -1,
+        amount: verification.Amount ?? null,
+        receipt: verification.MpesaReceiptNumber ?? null,
+      },
+      withTransaction,
+      "Daraja reconciliation returned an invalid transaction result.",
+    );
+  }
+
+  if (resultCode !== 0) {
+    return processVerifiedOutcome(
+      db,
+      {
+        checkoutRequestId: attempt.checkout_request_id,
+        merchantRequestId: attempt.merchant_request_id,
+        resultCode,
+        resultDescription: verification.ResultDesc,
+      },
+      withTransaction,
+    );
+  }
+
+  if (
+    verification.Amount === undefined ||
+    verification.MpesaReceiptNumber === undefined ||
+    verification.PhoneNumber === undefined
+  ) {
+    return retainUncertainCallback(
+      db,
+      attempt,
+      {
+        checkoutRequestId: attempt.checkout_request_id,
+        merchantRequestId: attempt.merchant_request_id,
+        resultCode,
+        amount: verification.Amount ?? null,
+        receipt: verification.MpesaReceiptNumber ?? null,
+      },
+      withTransaction,
+      "Daraja status did not include settlement details; manual reconciliation is required.",
+    );
+  }
+
+  return processVerifiedOutcome(
+    db,
+    {
+      checkoutRequestId: attempt.checkout_request_id,
+      merchantRequestId: attempt.merchant_request_id,
+      resultCode,
+      resultDescription: verification.ResultDesc,
+      amount: verification.Amount,
+      receipt: verification.MpesaReceiptNumber,
+      phone: verification.PhoneNumber,
+    },
+    withTransaction,
+  );
 }

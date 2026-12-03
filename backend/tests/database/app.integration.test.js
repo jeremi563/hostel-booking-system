@@ -79,12 +79,16 @@ describe("integrated application", () => {
       headers: {
         Origin: origin,
         "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "content-type",
+        "Access-Control-Request-Headers": "content-type,idempotency-key",
       },
     });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
     assert.equal(preflight.headers.get("access-control-allow-credentials"), "true");
+    assert.equal(
+      preflight.headers.get("access-control-allow-headers"),
+      "content-type, idempotency-key",
+    );
     assert.match(
       preflight.headers.get("access-control-allow-methods"),
       /\bPOST\b/,
