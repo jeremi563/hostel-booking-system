@@ -1,37 +1,31 @@
 
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-
-const rooms = [
-    {
-        name: "Modern Student Residence",
-        location: "Near campus",
-        price: "KES 8,500",
-        tag: "POPULAR",
-        image:
-            "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=900",
-        description: "Comfortable rooms with a modern living environment.",
-    },
-    {
-        name: "Cozy Student Room",
-        location: "Convenient location",
-        price: "KES 6,500",
-        tag: "BUDGET FRIENDLY",
-        image:
-            "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=900",
-        description: "A simple, peaceful space for your campus life.",
-    },
-    {
-        name: "Premium Student Stay",
-        location: "Student neighborhood",
-        price: "KES 12,000",
-        tag: "COMFORT",
-        image:
-            "https://images.unsplash.com/photo-1611892440504-42a792e24d32?w=900",
-        description: "A stylish stay designed for comfort and convenience.",
-    },
-];
+import { getHostels } from "../features/hostel-management/services/hostelApi.js";
 
 function Home() {
+    const [hostels, setHostels] = useState([]);
+    const [hostelState, setHostelState] = useState("loading");
+    const [reloadKey, setReloadKey] = useState(0);
+    const [search, setSearch] = useState("");
+
+    useEffect(() => {
+        const controller = new AbortController();
+        getHostels({ page: 1, pageSize: 3, signal: controller.signal })
+            .then((result) => {
+                if (!controller.signal.aborted) {
+                    setHostels(result.hostels);
+                    setHostelState("success");
+                }
+            })
+            .catch((error) => {
+                if (!controller.signal.aborted && error.name !== "AbortError") {
+                    setHostelState("error");
+                }
+            });
+        return () => controller.abort();
+    }, [reloadKey]);
+
     return (
         <div className="home-page">
 
@@ -54,7 +48,7 @@ function Home() {
                     </p>
 
                     <div className="hero-buttons">
-                        <Link to="/register" className="primary-btn">
+                        <Link to="/hostels" className="primary-btn">
                             Find Your Stay <span>→</span>
                         </Link>
 
@@ -101,10 +95,12 @@ function Home() {
                     <input
                         type="text"
                         placeholder="Enter campus, town or location"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
                     />
                 </div>
 
-                <Link to="/register" className="search-button">
+                <Link to={`/hostels${search.trim() ? `?q=${encodeURIComponent(search.trim())}` : ""}`} className="search-button">
                     Explore Stays
                 </Link>
             </section>
@@ -118,56 +114,65 @@ function Home() {
                         <p>Discover spaces designed around student living.</p>
                     </div>
 
-                    <Link to="/register" className="view-all">
+                    <Link to="/hostels" className="view-all">
                         View all stays →
                     </Link>
                 </div>
 
-                <div className="room-grid">
-                    {rooms.map((room) => (
-                        <article className="room-card" key={room.name}>
+                {hostelState === "loading" ? (
+                    <p className="hostels-state" role="status">Loading available hostels…</p>
+                ) : hostelState === "error" ? (
+                    <div className="hostels-state hostels-state--error" role="alert">
+                        <p>Hostel listings could not be loaded.</p>
+                        <button className="hostels-button" type="button" onClick={() => setReloadKey((key) => key + 1)}>Try again</button>
+                    </div>
+                ) : hostels.length === 0 ? (
+                    <p className="hostels-state">No active hostels are listed yet.</p>
+                ) : (
+                    <div className="room-grid">
+                    {hostels.map((hostel) => (
+                        <article className="room-card" key={hostel.id}>
 
                             <div className="room-image">
-                                <img src={room.image} alt={room.name} />
-
-                                <span className="room-tag">{room.tag}</span>
-
-                                <span className="heart-icon">♡</span>
+                                {hostel.image_urls?.[0] ? (
+                                    <img src={hostel.image_urls[0]} alt={hostel.name} />
+                                ) : (
+                                    <div className="room-image-placeholder" aria-hidden="true">CampusStay</div>
+                                )}
+                                <span className="room-tag">ACTIVE</span>
                             </div>
 
                             <div className="room-info">
                                 <span className="room-location">
-                                    ⌖ {room.location}
+                                    ⌖ {hostel.address}
                                 </span>
 
-                                <h3>{room.name}</h3>
+                                <h3>{hostel.name}</h3>
 
-                                <p>{room.description}</p>
+                                <p>{hostel.description}</p>
 
                                 <div className="room-price">
-                                    <strong>{room.price}</strong>
-                                    <span>/ month</span>
+                                    <strong>
+                                        {hostel.startingRate === null
+                                            ? "Price unavailable"
+                                            : `KES ${hostel.startingRate}`}
+                                    </strong>
+                                    {hostel.startingRate !== null && <span>/ night</span>}
                                 </div>
 
-                                {/* BOOK NOW BUTTON */}
                                 <Link
-                                    to={`/payment?hostel=${encodeURIComponent(
-                                        room.name
-                                    )}&price=${encodeURIComponent(room.price)}`}
+                                    to={`/hostels/${encodeURIComponent(hostel.id)}/rooms`}
                                     className="room-link"
                                 >
-                                    <span>Book Now</span>
+                                    <span>View rooms</span>
                                     <span>→</span>
                                 </Link>
 
                             </div>
                         </article>
                     ))}
-                </div>
-
-                <p className="sample-note">
-                    * Accommodation images and prices displayed are sample UI content.
-                </p>
+                    </div>
+                )}
             </section>
 
             {/* BENEFITS SECTION */}

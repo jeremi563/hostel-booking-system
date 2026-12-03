@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   createHostel,
   deactivateHostel,
-  getHostels,
+  getAdminHostels,
   updateHostel,
 } from "../services/hostelApi.js";
 
@@ -109,10 +110,9 @@ export default function AdminHostelsPage() {
 
     async function loadHostels() {
       try {
-        const listing = await getHostels({
+        const listing = await getAdminHostels({
           page,
           pageSize: PAGE_SIZE,
-          includeRoomRates: false,
           signal: controller.signal,
         });
 
@@ -248,6 +248,21 @@ export default function AdminHostelsPage() {
     }
   }
 
+  async function handleReactivate(hostel) {
+    setDeactivatingId(hostel.id);
+    setFormError("");
+    setNotice("");
+    try {
+      await updateHostel(hostel.id, { is_active: true });
+      setNotice(`"${hostel.name}" was reactivated.`);
+      setReloadKey((currentKey) => currentKey + 1);
+    } catch (error) {
+      setFormError(getErrorMessage(error));
+    } finally {
+      setDeactivatingId(null);
+    }
+  }
+
   const { hostels = [], meta } =
     currentRequest.status === "success" ? currentRequest.listing : {};
   const totalPages = meta ? Math.ceil(meta.total / meta.page_size) : 0;
@@ -260,17 +275,11 @@ export default function AdminHostelsPage() {
         <p>Create, update, and deactivate hostel listings.</p>
       </section>
 
-      <p className="admin-hostels__limitation" role="note">
-        This list uses the public hostel endpoint and shows active hostels only.
-        The API documentation does not define an administrator listing
-        endpoint, so inactive hostels cannot be found or restored here.
-      </p>
-
       <nav className="admin-management-nav" aria-label="Administrator pages">
-        <a href="/admin/hostels" aria-current="page">
+        <Link to="/admin/hostels" aria-current="page">
           Manage hostels
-        </a>
-        <a href="/admin/rooms">Manage rooms</a>
+        </Link>
+        <Link to="/admin/rooms">Manage rooms</Link>
       </nav>
 
       {notice && (
@@ -462,16 +471,25 @@ export default function AdminHostelsPage() {
                   >
                     Edit
                   </button>
-                  <button
-                    className="hostels-button admin-hostel-row__deactivate"
-                    type="button"
-                    onClick={() => handleDeactivate(hostel)}
-                    disabled={Boolean(deactivatingId)}
-                  >
-                    {deactivatingId === hostel.id
-                      ? "Deactivating…"
-                      : "Deactivate"}
-                  </button>
+                  {hostel.is_active ? (
+                    <button
+                      className="hostels-button admin-hostel-row__deactivate"
+                      type="button"
+                      onClick={() => handleDeactivate(hostel)}
+                      disabled={Boolean(deactivatingId)}
+                    >
+                      {deactivatingId === hostel.id ? "Deactivating…" : "Deactivate"}
+                    </button>
+                  ) : (
+                    <button
+                      className="hostels-button"
+                      type="button"
+                      onClick={() => handleReactivate(hostel)}
+                      disabled={Boolean(deactivatingId)}
+                    >
+                      {deactivatingId === hostel.id ? "Reactivating…" : "Reactivate"}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

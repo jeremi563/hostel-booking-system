@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getHostel } from "../services/hostelApi.js";
 
 export default function HostelDetailPage({ hostelId }) {
@@ -53,9 +54,9 @@ export default function HostelDetailPage({ hostelId }) {
             We couldn’t load this hostel. It may no longer be available, or
             there may be a temporary connection problem.
           </p>
-          <a className="hostels-button" href="/hostels">
+          <Link className="hostels-button" to="/hostels">
             Back to hostels
-          </a>
+          </Link>
         </section>
       </main>
     );
@@ -66,9 +67,9 @@ export default function HostelDetailPage({ hostelId }) {
 
   return (
     <main className="hostels-page hostel-detail">
-      <a className="hostel-detail__back" href="/hostels">
+      <Link className="hostel-detail__back" to="/hostels">
         ← All hostels
-      </a>
+      </Link>
       {imageUrl && (
         <img
           className="hostel-detail__image"
@@ -79,12 +80,12 @@ export default function HostelDetailPage({ hostelId }) {
       <p className="hostels-page__eyebrow">{hostel.address}</p>
       <h1>{hostel.name}</h1>
       <p className="hostel-detail__description">{hostel.description}</p>
-      <a
+      <Link
         className="hostels-button"
-        href={`/hostels/${encodeURIComponent(hostel.id)}/rooms`}
+        to={`/hostels/${encodeURIComponent(hostel.id)}/rooms`}
       >
         View rooms
-      </a>
+      </Link>
     </main>
   );
 }

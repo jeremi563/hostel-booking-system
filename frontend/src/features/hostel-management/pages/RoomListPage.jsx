@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import RoomCard from "../components/RoomCard.jsx";
 import { getRooms } from "../services/hostelApi.js";
 
@@ -222,12 +223,12 @@ export default function RoomListPage({ hostelId }) {
 
   return (
     <main className="hostels-page">
-      <a
+      <Link
         className="hostel-detail__back"
-        href={`/hostels/${encodeURIComponent(hostelId)}`}
+        to={`/hostels/${encodeURIComponent(hostelId)}`}
       >
         ← Back to hostel
-      </a>
+      </Link>
       <section className="hostels-page__intro room-list__intro">
         <p className="hostels-page__eyebrow">Hostel rooms</p>
         <h1>Rooms at this hostel</h1>
@@ -249,7 +250,12 @@ export default function RoomListPage({ hostelId }) {
         <>
           <section className="rooms-grid" aria-label="Rooms at this hostel">
             {rooms.map((room) => (
-              <RoomCard key={room.id} room={room} hasDateRange={hasDateRange} />
+              <RoomCard
+                key={room.id}
+                room={room}
+                hasDateRange={hasDateRange}
+                bookingDates={filters}
+              />
             ))}
           </section>
 

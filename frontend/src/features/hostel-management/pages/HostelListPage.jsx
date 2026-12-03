@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import HostelCard from "../components/HostelCard.jsx";
 import HostelFilters from "../components/HostelFilters.jsx";
 import { getHostels } from "../services/hostelApi.js";
@@ -6,9 +7,11 @@ import { getHostels } from "../services/hostelApi.js";
 const PAGE_SIZE = 20;
 
 export default function HostelListPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialSearch = searchParams.get("q") || "";
   const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [searchTerm, setSearchTerm] = useState(initialSearch);
   const [reloadKey, setReloadKey] = useState(0);
   const [request, setRequest] = useState(null);
 
@@ -57,12 +60,16 @@ export default function HostelListPage() {
   function submitSearch() {
     setSearchTerm(searchInput.trim());
     setPage(1);
+    const params = new URLSearchParams();
+    if (searchInput.trim()) params.set("q", searchInput.trim());
+    setSearchParams(params);
   }
 
   function clearSearch() {
     setSearchInput("");
     setSearchTerm("");
     setPage(1);
+    setSearchParams({});
   }
 
   const intro = (

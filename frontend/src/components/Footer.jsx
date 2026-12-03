@@ -22,7 +22,7 @@ function Footer() {
           <Link to="/">Home</Link>
           <Link to="/login">Login</Link>
           <Link to="/register">Register</Link>
-          <a href="/#about">About Us</a>
+          <Link to="/#about">About Us</Link>
         </div>
 
         <div>
