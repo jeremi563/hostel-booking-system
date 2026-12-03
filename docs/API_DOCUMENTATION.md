@@ -15,6 +15,15 @@ The contract currently defines **25 endpoints**: authentication/users (5), hoste
 - Common errors: `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `429 RATE_LIMITED`, `500 INTERNAL_ERROR`. External provider failures may return `502 PROVIDER_ERROR`.
 - “No body” means no request body. IDs in paths are UUID strings. Pagination and validation requirements apply even if omitted from an endpoint-specific list.
 
+## Infrastructure health
+
+### `GET /api/v1/health`
+
+- **Purpose / access:** Verify that the backend process can reach PostgreSQL. Public infrastructure check.
+- **Success:** `200 OK`; `{"status":"ok","database":"connected"}`.
+- **Errors:** `503 Service Unavailable`; `{"status":"error","database":"disconnected"}`.
+- **Security:** The response must not expose database credentials, hostnames, usernames, or internal connection details.
+
 ## 1. Authentication and users
 
 ### `POST /api/v1/auth/register`
