@@ -37,7 +37,7 @@ A payment is the logical amount owed for a booking and is unique per booking. Ea
 - Payment: `pending`, `processing`, `succeeded`, `failed`, `cancelled`, `refunded`.
 - M-Pesa transaction: `pending`, `succeeded`, `failed`, `cancelled`, `unknown`.
 
-`cancelled`, `expired`, and `refunded` values exist for operational completeness, but user cancellation/refund policy and automatic expiry rules are not approved. Do not implement those transitions until approved.
+`cancelled`, `expired`, and `refunded` values exist for operational completeness. User-initiated cancellation/refund policy remains unapproved. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); the operational expiry command expires only due `awaiting_payment` bookings whose payment is pending/failed/cancelled and which have no pending, unknown, or succeeded provider attempt.
 
 ## Constraints, indexes, and integrity
 
@@ -56,7 +56,7 @@ Core entities are separated by responsibility. Hostel images are stored as a sim
 
 ## Migration policy
 
-Migrations are ordered, reviewed SQL files. Apply them to an empty development database with `psql`; do not edit an already-applied migration. Add a forward migration for changes. Production rollout, backup, rollback, and the automatic `awaiting_payment` expiry duration require deployment decisions.
+Migrations are ordered, reviewed SQL files. Apply them to an empty development database with `psql`; do not edit an already-applied migration. Add a forward migration for changes. Production rollout, backup, rollback, and scheduling `npm run bookings:expire` require deployment decisions. Before enabling the Member 06 STK initiation routes, coordinate its provider-attempt creation with expiry to prevent an in-flight initiation from racing the expiration job.
 
 ## Integration test results
 

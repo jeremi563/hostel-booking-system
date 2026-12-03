@@ -33,7 +33,7 @@ This is the single source of truth for frontend/backend integration. All applica
 - M-Pesa transaction: `pending | succeeded | failed | cancelled | unknown`
 - User role: `student | admin`
 
-Cancellation/refund and pending-booking expiry transitions remain subject to policy approval.
+User cancellation/refund transitions remain subject to policy approval. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); an operational expiry job may expire due bookings only when no unresolved provider attempt exists.
 
 ## Request and response shapes
 

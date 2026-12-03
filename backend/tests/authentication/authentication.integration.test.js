@@ -148,7 +148,7 @@ describe("authentication context integration", () => {
     try {
       const body = {
         user_id: studentB.id,
-        room_id: "room-1",
+        room_id: "33333333-3333-4333-8333-333333333333",
         check_in: "2027-01-01",
         check_out: "2027-01-02",
         guest_count: 1,
