@@ -1,79 +1,95 @@
-import { useState } from 'react';
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { createBooking } from "../../../api/bookingApi.js";
+import { useAuth } from "../../../auth/AuthContext.jsx";
 
-export default function BookingForm({ room, onBookingSuccess }) {
-    const [checkIn, setCheckIn] = useState('');
-    const [checkOut, setCheckOut] = useState('');
-    const [guestCount, setGuestCount] = useState(1);
-    const [error, setError] = useState(null);
+export default function BookingForm({ room, initialValues = {}, onBookingSuccess }) {
+    const { status, user } = useAuth();
+    const navigate = useNavigate();
+    const [checkIn, setCheckIn] = useState(initialValues.checkIn || "");
+    const [checkOut, setCheckOut] = useState(initialValues.checkOut || "");
+    const [guestCount, setGuestCount] = useState(initialValues.guestCount || 1);
+    const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const today = new Date().toISOString().slice(0, 10);
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError(null);
+    const handleSubmit = async (event) => {
+        event.preventDefault();
+        setError("");
+        if (checkOut <= checkIn) {
+            setError("Check-out must be after check-in.");
+            return;
+        }
+        if (!Number.isInteger(Number(guestCount)) || Number(guestCount) < 1) {
+            setError("Guest count must be a positive whole number.");
+            return;
+        }
         setLoading(true);
 
         try {
-            // Connect to your backend route! (We will fix the URL path later when Member 5 sets up the server).
-            const response = await fetch('http://localhost:3000/api/v1/bookings', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                // Notice we DO NOT send the total_amount. The backend calculates it!
-                body: JSON.stringify({
-                    room_id: room.id,
-                    check_in: checkIn,
-                    check_out: checkOut,
-                    guest_count: parseInt(guestCount),
-                }),
+            const booking = await createBooking({
+                room_id: room.id,
+                check_in: checkIn,
+                check_out: checkOut,
+                guest_count: Number(guestCount),
             });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                // If the backend throws our VALIDATION_ERROR or CONFLICT (double booking)
-                throw new Error(data.error?.message || 'Failed to create booking');
-            }
-
-            // Success!
             if (onBookingSuccess) {
-                onBookingSuccess(data.data);
+                onBookingSuccess(booking);
             } else {
-                alert(`Booking created! Total: ${data.data.total_amount} KES. Status: ${data.data.status}`);
+                navigate(`/bookings/${encodeURIComponent(booking.id)}`);
             }
-            
-        } catch (err) {
-            setError(err.message);
+        } catch (requestError) {
+            setError(
+                requestError.status === 409
+                    ? "This room is no longer available for those dates. Choose different dates and check again."
+                    : requestError.message,
+            );
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <div style={{ border: '1px solid #ccc', padding: '20px', borderRadius: '8px', maxWidth: '400px' }}>
-            <h3>Book Room {room.room_number}</h3>
-            <p>Rate: {room.nightly_rate} KES / night</p>
-            
-            {error && <div style={{ color: 'red', marginBottom: '10px' }}>{error}</div>}
+    if (status === "loading") {
+        return <p className="booking-signin" role="status">Checking your session…</p>;
+    }
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <label>
-                    Check-in Date:
-                    <input type="date" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} required />
-                </label>
-                <label>
-                    Check-out Date:
-                    <input type="date" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} required />
-                </label>
-                <label>
-                    Number of Guests:
-                    <input type="number" min="1" value={guestCount} onChange={(e) => setGuestCount(e.target.value)} required />
-                </label>
-                
-                <button type="submit" disabled={loading} style={{ padding: '10px', background: 'blue', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                    {loading ? 'Processing...' : 'Book Now'}
+    if (status !== "authenticated") {
+        return (
+            <p className="booking-signin">
+                <Link to="/login" state={{ from: { pathname: `/rooms/${room.id}` } }}>
+                    Sign in
+                </Link>{" "}
+                to reserve this room.
+            </p>
+        );
+    }
+
+    if (user.role !== "student") {
+        return <p className="booking-signin">Only student accounts can create bookings.</p>;
+    }
+
+    return (
+        <section className="booking-form">
+            <h2>Reserve this room</h2>
+            <p>Final price is calculated by CampusStay when you book.</p>
+            {error && <p className="form-message form-message--error" role="alert">{error}</p>}
+
+            <form onSubmit={handleSubmit}>
+                <label htmlFor="booking-check-in">Check-in date</label>
+                <input id="booking-check-in" type="date" min={today} value={checkIn} onChange={(event) => setCheckIn(event.target.value)} required />
+                <label htmlFor="booking-check-out">Check-out date</label>
+                <input id="booking-check-out" type="date" min={checkIn || today} value={checkOut} onChange={(event) => setCheckOut(event.target.value)} required />
+                <label htmlFor="booking-guest-count">Guests</label>
+                <input id="booking-guest-count" type="number" min="1" max={room.capacity} step="1" value={guestCount} onChange={(event) => setGuestCount(event.target.value)} required />
+                <button type="submit" className="hostels-button" disabled={loading || room.available === false}>
+                    {loading ? "Creating reservation…" : "Reserve room"}
                 </button>
+                {room.available === false && (
+                    <p className="form-message form-message--error" role="status">
+                        This room is unavailable for the selected dates.
+                    </p>
+                )}
             </form>
-        </div>
+        </section>
     );
 }

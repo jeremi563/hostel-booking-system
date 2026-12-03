@@ -1,80 +1,4 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000/api/v1";
-
-export class HostelApiError extends Error {
-  constructor({ status, code, message, details, requestId }) {
-    super(message);
-    this.name = "HostelApiError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
-    this.requestId = requestId;
-  }
-}
-
-async function requestJson(path, { method = "GET", body, signal } = {}) {
-  const headers = {};
-  const request = {
-    method,
-    headers,
-    signal,
-    credentials: "include",
-  };
-
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    request.body = JSON.stringify(body);
-  }
-
-  const response = await fetch(`${API_BASE_URL}${path}`, request);
-  let payload = null;
-
-  if (response.status !== 204) {
-    try {
-      payload = await response.json();
-    } catch (error) {
-      if (response.ok) {
-        throw new Error("The server returned an invalid JSON response.", {
-          cause: error,
-        });
-      }
-    }
-  }
-
-  if (!response.ok) {
-    const apiError = payload?.error;
-    throw new HostelApiError({
-      status: response.status,
-      code: apiError?.code || "HTTP_ERROR",
-      message:
-        apiError?.message || `Request failed with status ${response.status}.`,
-      details: Array.isArray(apiError?.details) ? apiError.details : [],
-      requestId: apiError?.request_id,
-    });
-  }
-
-  return payload;
-}
-
-async function getJson(path, signal) {
-  return requestJson(path, { signal });
-}
-
-function assertCollection(payload, resource) {
-  const { page, page_size: pageSize, total } = payload?.meta ?? {};
-
-  if (
-    !Array.isArray(payload?.data) ||
-    !Number.isInteger(page) ||
-    page < 1 ||
-    !Number.isInteger(pageSize) ||
-    pageSize < 1 ||
-    !Number.isInteger(total) ||
-    total < 0
-  ) {
-    throw new Error(`The ${resource} response did not match the API contract.`);
-  }
-}
+import { collectionFrom, requestJson } from "../../../api/apiClient.js";
 
 function assertHostel(hostel) {
   if (
@@ -108,13 +32,13 @@ function assertRoom(room) {
 }
 
 async function getStartingRate(hostelId, signal) {
-  const payload = await getJson(
+  const payload = await requestJson(
     `/hostels/${encodeURIComponent(hostelId)}/rooms?page=1&page_size=100`,
-    signal,
+    { signal },
   );
-  assertCollection(payload, "room list");
+  const { data } = collectionFrom(payload, "room list");
 
-  const rates = payload.data.map((room) => {
+  const rates = data.map((room) => {
     const rate = Number(room.nightly_rate);
 
     if (
@@ -159,20 +83,20 @@ export async function getRooms(
     params.set("guest_count", String(guestCount));
   }
 
-  const payload = await getJson(
+  const payload = await requestJson(
     `/hostels/${encodeURIComponent(hostelId)}/rooms?${params}`,
-    signal,
+    { signal },
   );
-  assertCollection(payload, "room list");
-  payload.data.forEach(assertRoom);
+  const { data, meta } = collectionFrom(payload, "room list");
+  data.forEach(assertRoom);
 
   return {
-    rooms: payload.data,
-    meta: payload.meta,
+    rooms: data,
+    meta,
   };
 }
 
-export async function getHostels({
+async function listHostels(path, {
   page = 1,
   pageSize = 20,
   q = "",
@@ -189,20 +113,20 @@ export async function getHostels({
     params.set("q", searchTerm);
   }
 
-  const payload = await getJson(`/hostels?${params}`, signal);
-  assertCollection(payload, "hostel list");
-  payload.data.forEach(assertHostel);
+  const payload = await requestJson(`${path}?${params}`, { signal });
+  const { data, meta } = collectionFrom(payload, "hostel list");
+  data.forEach(assertHostel);
 
   if (!includeRoomRates) {
     return {
-      hostels: payload.data,
-      meta: payload.meta,
+      hostels: data,
+      meta,
       rateLoadFailed: false,
     };
   }
 
   const hostels = await Promise.all(
-    payload.data.map(async (hostel) => {
+    data.map(async (hostel) => {
       try {
         return {
           ...hostel,
@@ -225,9 +149,20 @@ export async function getHostels({
 
   return {
     hostels,
-    meta: payload.meta,
+    meta,
     rateLoadFailed: hostels.some((hostel) => hostel.rateLoadFailed),
   };
+}
+
+export function getHostels(options) {
+  return listHostels("/hostels", options);
+}
+
+export function getAdminHostels(options) {
+  return listHostels("/admin/hostels", {
+    ...options,
+    includeRoomRates: false,
+  });
 }
 
 export async function createHostel({ name, description, address, image_urls }) {
@@ -257,6 +192,20 @@ export async function deactivateHostel(hostelId) {
   await requestJson(`/admin/hostels/${encodeURIComponent(hostelId)}`, {
     method: "DELETE",
   });
+}
+
+export async function getAdminRooms(hostelId, { page = 1, pageSize = 20, signal } = {}) {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  });
+  const payload = await requestJson(
+    `/admin/hostels/${encodeURIComponent(hostelId)}/rooms?${params}`,
+    { signal },
+  );
+  const { data, meta } = collectionFrom(payload, "admin room list");
+  data.forEach(assertRoom);
+  return { rooms: data, meta };
 }
 
 export async function createRoom(
@@ -295,11 +244,19 @@ export async function deactivateRoom(roomId) {
 }
 
 export async function getHostel(hostelId, { signal } = {}) {
-  const payload = await getJson(
+  const payload = await requestJson(
     `/hostels/${encodeURIComponent(hostelId)}`,
-    signal,
+    { signal },
   );
 
   assertHostel(payload?.data);
+  return payload.data;
+}
+
+export async function getRoom(roomId, { signal } = {}) {
+  const payload = await requestJson(`/rooms/${encodeURIComponent(roomId)}`, {
+    signal,
+  });
+  assertRoom(payload?.data);
   return payload.data;
 }

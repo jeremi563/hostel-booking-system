@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   createRoom,
   deactivateRoom,
-  getHostels,
-  getRooms,
+  getAdminHostels,
+  getAdminRooms,
   updateRoom,
 } from "../services/hostelApi.js";
 
@@ -132,10 +133,9 @@ export default function AdminRoomsPage() {
         let total = 0;
 
         do {
-          const listing = await getHostels({
+          const listing = await getAdminHostels({
             page: currentPage,
             pageSize: 100,
-            includeRoomRates: false,
             signal: controller.signal,
           });
           allHostels.push(...listing.hostels);
@@ -190,7 +190,7 @@ export default function AdminRoomsPage() {
       }
 
       try {
-        const listing = await getRooms(selectedHostelId, {
+        const listing = await getAdminRooms(selectedHostelId, {
           page,
           pageSize: PAGE_SIZE,
           signal: controller.signal,
@@ -236,6 +236,7 @@ export default function AdminRoomsPage() {
     currentHostelRequest.status === "success"
       ? currentHostelRequest.hostels
       : [];
+  const selectedHostel = hostels.find((hostel) => hostel.id === selectedHostelId);
   const rooms =
     currentRoomRequest.status === "success"
       ? currentRoomRequest.listing.rooms
@@ -353,6 +354,21 @@ export default function AdminRoomsPage() {
     }
   }
 
+  async function handleReactivate(room) {
+    setDeactivatingId(room.id);
+    setFormError("");
+    setNotice("");
+    try {
+      await updateRoom(room.id, { is_active: true });
+      setNotice(`Room ${room.room_number} was reactivated.`);
+      setReloadKey((currentKey) => currentKey + 1);
+    } catch (error) {
+      setFormError(getErrorMessage(error));
+    } finally {
+      setDeactivatingId(null);
+    }
+  }
+
   return (
     <main className="hostels-page admin-rooms">
       <section className="hostels-page__intro">
@@ -362,18 +378,11 @@ export default function AdminRoomsPage() {
       </section>
 
       <nav className="admin-management-nav" aria-label="Administrator pages">
-        <a href="/admin/hostels">Manage hostels</a>
-        <a href="/admin/rooms" aria-current="page">
+        <Link to="/admin/hostels">Manage hostels</Link>
+        <Link to="/admin/rooms" aria-current="page">
           Manage rooms
-        </a>
+        </Link>
       </nav>
-
-      <p className="admin-rooms__limitation" role="note">
-        The API does not define administrator listing endpoints. Hostel choices
-        and rooms below use the public endpoints, which expose active hostels
-        and active rooms only. Inactive rooms cannot be retrieved or restored
-        through this page.
-      </p>
 
       {notice && (
         <p className="admin-hostels__notice" role="status">
@@ -407,9 +416,9 @@ export default function AdminRoomsPage() {
         <section className="hostels-state hostels-state--empty">
           <h2>No active hostels found</h2>
           <p>Create or activate a hostel before managing its rooms.</p>
-          <a className="hostels-button" href="/admin/hostels">
+          <Link className="hostels-button" to="/admin/hostels">
             Manage hostels
-          </a>
+          </Link>
         </section>
       ) : (
         <>
@@ -440,7 +449,10 @@ export default function AdminRoomsPage() {
               className="hostels-button"
               type="button"
               onClick={startCreate}
-              disabled={currentRoomRequest.status === "loading"}
+              disabled={
+                currentRoomRequest.status === "loading" ||
+                selectedHostel?.is_active !== true
+              }
             >
               Create room
             </button>
@@ -639,16 +651,25 @@ export default function AdminRoomsPage() {
                       >
                         Edit
                       </button>
-                      <button
-                        className="hostels-button admin-hostel-row__deactivate"
-                        type="button"
-                        onClick={() => handleDeactivate(room)}
-                        disabled={Boolean(deactivatingId)}
-                      >
-                        {deactivatingId === room.id
-                          ? "Deactivating…"
-                          : "Deactivate"}
-                      </button>
+                      {room.is_active ? (
+                        <button
+                          className="hostels-button admin-hostel-row__deactivate"
+                          type="button"
+                          onClick={() => handleDeactivate(room)}
+                          disabled={Boolean(deactivatingId)}
+                        >
+                          {deactivatingId === room.id ? "Deactivating…" : "Deactivate"}
+                        </button>
+                      ) : (
+                        <button
+                          className="hostels-button"
+                          type="button"
+                          onClick={() => handleReactivate(room)}
+                          disabled={Boolean(deactivatingId)}
+                        >
+                          {deactivatingId === room.id ? "Reactivating…" : "Reactivate"}
+                        </button>
+                      )}
                     </div>
                   </article>
                 ))}

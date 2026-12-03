@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 function formatRate(rate) {
   return new Intl.NumberFormat("en-KE", {
@@ -14,9 +15,9 @@ export default function HostelCard({ hostel }) {
 
   return (
     <article className="hostel-card">
-      <a
+      <Link
         className="hostel-card__image-link"
-        href={`/hostels/${encodeURIComponent(hostel.id)}`}
+        to={`/hostels/${encodeURIComponent(hostel.id)}`}
         aria-label={`View ${hostel.name} details`}
       >
         {imageUrl && !imageFailed ? (
@@ -31,7 +32,7 @@ export default function HostelCard({ hostel }) {
             <span>Image unavailable</span>
           </div>
         )}
-      </a>
+      </Link>
 
       <div className="hostel-card__content">
         <p className="hostel-card__location">{hostel.address}</p>
@@ -52,13 +53,13 @@ export default function HostelCard({ hostel }) {
               </>
             )}
           </p>
-          <a
+          <Link
             className="hostel-card__details-link"
-            href={`/hostels/${encodeURIComponent(hostel.id)}`}
+            to={`/hostels/${encodeURIComponent(hostel.id)}`}
           >
             View details
             <span aria-hidden="true"> →</span>
-          </a>
+          </Link>
         </div>
       </div>
     </article>

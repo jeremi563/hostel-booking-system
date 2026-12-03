@@ -1,11 +1,38 @@
 
-import { Link } from "react-router-dom";
+import { useState } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { getDashboardPath } from "../auth/access.js";
 
 function Login() {
-    const handleSubmit = (event) => {
+    const { signIn, status, user } = useAuth();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+    const [submitting, setSubmitting] = useState(false);
+
+    if (status === "authenticated") {
+        return <Navigate to={getDashboardPath(user)} replace />;
+    }
+
+    async function handleSubmit(event) {
         event.preventDefault();
-        alert("Login interface ready. Authentication will be connected later.");
-    };
+        setError("");
+        setSubmitting(true);
+        try {
+            const user = await signIn({ email, password });
+            const destination = location.state?.from?.pathname;
+            navigate(destination || getDashboardPath(user), {
+                replace: true,
+            });
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setSubmitting(false);
+        }
+    }
 
     return (
         <section className="auth-section">
@@ -20,21 +47,15 @@ function Login() {
                 </p>
 
                 <form onSubmit={handleSubmit}>
-                    <label>Email Address</label>
-                    <input type="email" placeholder="Enter your email" required />
+                    {error && <p className="form-message form-message--error" role="alert">{error}</p>}
+                    <label htmlFor="login-email">Email Address</label>
+                    <input id="login-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email" required />
 
-                    <label>Password</label>
-                    <input type="password" placeholder="Enter your password" required />
+                    <label htmlFor="login-password">Password</label>
+                    <input id="login-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required />
 
-                    <div className="form-options">
-                        <label className="remember-label">
-                            <input type="checkbox" /> Remember me
-                        </label>
-                        <a href="#forgot">Forgot password?</a>
-                    </div>
-
-                    <button type="submit" className="primary-btn full-btn">
-                        Sign In
+                    <button type="submit" className="primary-btn full-btn" disabled={submitting}>
+                        {submitting ? "Signing in…" : "Sign In"}
                     </button>
                 </form>
 
