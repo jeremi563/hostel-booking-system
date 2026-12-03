@@ -302,5 +302,6 @@ export function createAuthenticationIntegration({
     router,
     authenticate: authentication.authenticate,
     requireRole: authentication.requireRole,
+    protectStateChange,
   };
 }

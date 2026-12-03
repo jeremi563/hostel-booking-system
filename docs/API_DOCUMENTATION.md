@@ -1,8 +1,8 @@
 # REST API documentation
 
-This is the complete initial REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
+This is the complete REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
 
-The contract currently defines **25 feature endpoints**: authentication/users (5), hostel management (5), room management (5), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3). Health and readiness are separate infrastructure endpoints.
+The contract currently defines **27 feature endpoints**: authentication/users (5), hostel management (6), room management (6), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3). Health and readiness are separate infrastructure endpoints.
 
 ## Conventions applying to every endpoint
 
@@ -93,6 +93,14 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
 - **Validation:** Require a UUID; inactive hostels are not public.
 
+### `GET /api/v1/admin/hostels`
+
+- **Purpose / access:** List all hostel listings, including inactive records. Admin only.
+- **Headers/params:** Session cookie; optional `q`, `page`, and `page_size`; no body.
+- **Success:** `200 OK`; same collection shape as `GET /api/v1/hostels`, including each hostel's `is_active` state.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
+- **Validation:** Search and pagination use the public listing rules. This endpoint is required to discover inactive records for reactivation.
+
 ### `POST /api/v1/admin/hostels`
 
 - **Purpose / access:** Create hostel listing. Admin only.
@@ -100,7 +108,7 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Body:** `{"name":"North Campus Hostel","description":"Near the main campus.","address":"University Road","image_urls":[]}`.
 - **Success:** `201 Created`; returns the created hostel as in the detail response.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
-- **Validation:** Required bounded name/description/address; `image_urls` is an array of allowed URL strings; server sets creator and active state.
+- **Validation:** Required trimmed name (maximum 120 characters), description (2000), address (300), and `image_urls` array (maximum 20 absolute HTTP(S) URLs, without credentials); server sets creator and active state. Unknown fields are rejected.
 
 ### `PATCH /api/v1/admin/hostels/{hostel_id}`
 
@@ -127,7 +135,7 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Headers/params:** UUID path; optional `check_in`, `check_out`, `guest_count`, `page`, `page_size`; no body.
 - **Success:** `200 OK`; `{"data":[{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2,"is_active":true,"available":true}],"meta":{"page":1,"page_size":20,"total":1}}`.
 - **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
-- **Validation:** Hostel UUID; if either date is provided, both valid dates required and checkout after check-in; guest count is positive and cannot exceed capacity; only active rooms in active hostels.
+- **Validation:** Hostel UUID; if either date is provided, both valid dates required and checkout after check-in; guest count must be a positive integer; only active rooms in active hostels are listed. `guest_count` filters out rooms whose capacity is too small. When both dates are supplied, only rooms with no overlapping `awaiting_payment` or `confirmed` booking are returned, with `available: true`; unavailable rooms are omitted rather than presented as bookable.
 
 ### `GET /api/v1/rooms/{room_id}`
 
@@ -137,6 +145,14 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Errors:** `400 VALIDATION_ERROR`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
 - **Validation:** Require UUID; expose only rooms whose hostel is active.
 
+### `GET /api/v1/admin/hostels/{hostel_id}/rooms`
+
+- **Purpose / access:** List all rooms for a hostel, including inactive rooms and rooms under an inactive hostel. Admin only.
+- **Headers/params:** Session cookie; UUID hostel path; optional `page` and `page_size`; no body.
+- **Success:** `200 OK`; the standard room collection shape, including each room's `is_active` state.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+- **Validation:** Require a valid hostel UUID. Use this endpoint to find inactive rooms for reactivation.
+
 ### `POST /api/v1/admin/hostels/{hostel_id}/rooms`
 
 - **Purpose / access:** Create a room in an active hostel. Admin only.
@@ -144,7 +160,7 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Body:** `{"room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2}`.
 - **Success:** `201 Created`; `{"data":{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1250.00","capacity":2,"is_active":true}}`.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
-- **Validation:** Positive decimal rate, positive integer capacity, non-empty room number; unique room number within hostel; active parent hostel required.
+- **Validation:** Positive decimal rate with at most 10 integer and 2 fractional digits, positive 32-bit integer capacity, room number (maximum 50 characters), and description (maximum 2000); unique room number within hostel; active parent hostel required. Unknown fields, including client-supplied availability state, are rejected.
 
 ### `PATCH /api/v1/admin/rooms/{room_id}`
 
@@ -153,7 +169,7 @@ The contract currently defines **25 feature endpoints**: authentication/users (5
 - **Body:** `{"nightly_rate":"1350.00","is_active":true}`; subset of `room_number`, `description`, `nightly_rate`, `capacity`, `is_active`.
 - **Success:** `200 OK`; `{"data":{"id":"c12e4567-e89b-12d3-a456-426614174000","hostel_id":"b12e4567-e89b-12d3-a456-426614174000","room_number":"A-12","description":"Two-person room","nightly_rate":"1350.00","capacity":2,"is_active":true}}`.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
-- **Validation:** Require UUID and one allowed field; same constraints as create; capacity cannot be lowered below guests on affected active bookings.
+- **Validation:** Require UUID and one allowed field; same constraints as create; `is_active` must be boolean; capacity cannot be lowered below guests on affected `awaiting_payment` or `confirmed` bookings. Unknown fields are rejected.
 
 ### `DELETE /api/v1/admin/rooms/{room_id}`
 

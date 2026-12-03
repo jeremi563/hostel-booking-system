@@ -195,6 +195,420 @@ describe("integrated application", () => {
     assert.equal(missingOrigin.status, 403);
   });
 
+  it("restricts hostel administration to admins and supports deactivation and reactivation", async () => {
+    const email = `hostel-admin-${randomUUID()}@example.test`;
+    const registration = await request("/api/v1/auth/register", {
+      method: "POST",
+      requestOrigin: origin,
+      body: {
+        email,
+        password: "A-long-test-password-2026",
+        first_name: "Hostel",
+        last_name: "Admin",
+      },
+    });
+    assert.equal(registration.status, 201);
+    const user = (await registration.json()).data;
+    const cookie = registration.headers.getSetCookie()[0].split(";", 1)[0];
+
+    const anonymousListing = await request("/api/v1/admin/hostels");
+    assert.equal(anonymousListing.status, 401);
+    const forbiddenListing = await request("/api/v1/admin/hostels", { cookie });
+    assert.equal(forbiddenListing.status, 403);
+    const forbiddenCreate = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        name: "North Campus Hostel",
+        description: "Near the main campus.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(forbiddenCreate.status, 403);
+
+    await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [user.id]);
+
+    const missingOrigin = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Origin Test Hostel",
+        description: "Origin validation.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(missingOrigin.status, 403);
+
+    const invalidCreate = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        name: "",
+        description: "Near the main campus.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(invalidCreate.status, 400);
+
+    const created = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        name: "North Campus Hostel",
+        description: "Near the main campus.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(created.status, 201, await created.clone().text());
+    const hostel = (await created.json()).data;
+    assert.equal(hostel.is_active, true);
+
+    const updated = await request(`/api/v1/admin/hostels/${hostel.id}`, {
+      method: "PATCH",
+      cookie,
+      requestOrigin: origin,
+      body: { name: "North Campus Hostel Annex" },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).data.name, "North Campus Hostel Annex");
+
+    const publicListing = await request("/api/v1/hostels");
+    assert.equal(publicListing.status, 200);
+    assert(publicListing && (await publicListing.clone().json()).data.some(
+      (item) => item.id === hostel.id,
+    ));
+
+    const deactivated = await request(`/api/v1/admin/hostels/${hostel.id}`, {
+      method: "DELETE",
+      cookie,
+      requestOrigin: origin,
+    });
+    assert.equal(deactivated.status, 204);
+
+    const publicListingAfterDeactivation = await request("/api/v1/hostels");
+    assert(
+      !(await publicListingAfterDeactivation.json()).data.some(
+        (item) => item.id === hostel.id,
+      ),
+    );
+    const hiddenDetails = await request(`/api/v1/hostels/${hostel.id}`);
+    assert.equal(hiddenDetails.status, 404);
+    const adminListing = await request("/api/v1/admin/hostels", { cookie });
+    assert.equal(adminListing.status, 200);
+    assert(
+      (await adminListing.json()).data.some(
+        (item) => item.id === hostel.id && item.is_active === false,
+      ),
+    );
+
+    const reactivated = await request(`/api/v1/admin/hostels/${hostel.id}`, {
+      method: "PATCH",
+      cookie,
+      requestOrigin: origin,
+      body: { is_active: true },
+    });
+    assert.equal(reactivated.status, 200);
+    assert.equal((await reactivated.json()).data.is_active, true);
+    const visibleDetails = await request(`/api/v1/hostels/${hostel.id}`);
+    assert.equal(visibleDetails.status, 200);
+  });
+
+  it("persists room administration and hides inactive rooms from public routes", async () => {
+    const email = `room-admin-${randomUUID()}@example.test`;
+    const registration = await request("/api/v1/auth/register", {
+      method: "POST",
+      requestOrigin: origin,
+      body: {
+        email,
+        password: "A-long-test-password-2026",
+        first_name: "Room",
+        last_name: "Admin",
+      },
+    });
+    assert.equal(registration.status, 201);
+    const user = (await registration.json()).data;
+    const cookie = registration.headers.getSetCookie()[0].split(";", 1)[0];
+    await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [user.id]);
+
+    const hostelResponse = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        name: "Room Test Hostel",
+        description: "Room management test.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(hostelResponse.status, 201);
+    const hostel = (await hostelResponse.json()).data;
+
+    const invalidCapacity = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12",
+          description: "Two-person room",
+          nightly_rate: "1250.00",
+          capacity: 0,
+        },
+      },
+    );
+    assert.equal(invalidCapacity.status, 400);
+
+    const invalidRate = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12",
+          description: "Two-person room",
+          nightly_rate: "0",
+          capacity: 2,
+        },
+      },
+    );
+    assert.equal(invalidRate.status, 400);
+
+    const clientAvailability = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12",
+          description: "Two-person room",
+          nightly_rate: "1250.00",
+          capacity: 2,
+          available: true,
+        },
+      },
+    );
+    assert.equal(clientAvailability.status, 400);
+
+    const missingHostel = await request(
+      `/api/v1/admin/hostels/${randomUUID()}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12",
+          description: "Two-person room",
+          nightly_rate: "1250.00",
+          capacity: 2,
+        },
+      },
+    );
+    assert.equal(missingHostel.status, 404);
+
+    const created = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12",
+          description: "Two-person room",
+          nightly_rate: "1250.00",
+          capacity: 2,
+        },
+      },
+    );
+    assert.equal(created.status, 201, await created.clone().text());
+    const room = (await created.json()).data;
+    assert.equal(room.nightly_rate, "1250.00");
+    assert.equal(room.capacity, 2);
+
+    const updated = await request(`/api/v1/admin/rooms/${room.id}`, {
+      method: "PATCH",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        room_number: "A-12B",
+        nightly_rate: "1350.50",
+        capacity: 3,
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).data.nightly_rate, "1350.50");
+
+    const duplicate = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "A-12B",
+          description: "Duplicate room.",
+          nightly_rate: "900.00",
+          capacity: 1,
+        },
+      },
+    );
+    assert.equal(duplicate.status, 409);
+
+    const publicListing = await request(
+      `/api/v1/hostels/${hostel.id}/rooms`,
+    );
+    assert.equal(publicListing.status, 200);
+    assert.deepEqual((await publicListing.json()).data.map((item) => item.id), [
+      room.id,
+    ]);
+
+    const deactivated = await request(`/api/v1/admin/rooms/${room.id}`, {
+      method: "DELETE",
+      cookie,
+      requestOrigin: origin,
+    });
+    assert.equal(deactivated.status, 204);
+    const hiddenRoom = await request(`/api/v1/rooms/${room.id}`);
+    assert.equal(hiddenRoom.status, 404);
+
+    const adminListing = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      { cookie },
+    );
+    assert.equal(adminListing.status, 200);
+    assert(
+      (await adminListing.json()).data.some(
+        (item) => item.id === room.id && item.is_active === false,
+      ),
+    );
+
+    const reactivated = await request(`/api/v1/admin/rooms/${room.id}`, {
+      method: "PATCH",
+      cookie,
+      requestOrigin: origin,
+      body: { is_active: true },
+    });
+    assert.equal(reactivated.status, 200);
+    const visibleRoom = await request(`/api/v1/rooms/${room.id}`);
+    assert.equal(visibleRoom.status, 200);
+  });
+
+  it("filters public room search by capacity and overlapping active bookings", async () => {
+    const adminRegistration = await request("/api/v1/auth/register", {
+      method: "POST",
+      requestOrigin: origin,
+      body: {
+        email: `availability-admin-${randomUUID()}@example.test`,
+        password: "A-long-test-password-2026",
+        first_name: "Availability",
+        last_name: "Admin",
+      },
+    });
+    assert.equal(adminRegistration.status, 201);
+    const admin = (await adminRegistration.json()).data;
+    const cookie = adminRegistration.headers.getSetCookie()[0].split(";", 1)[0];
+    await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [admin.id]);
+
+    const studentRegistration = await request("/api/v1/auth/register", {
+      method: "POST",
+      requestOrigin: origin,
+      body: {
+        email: `availability-student-${randomUUID()}@example.test`,
+        password: "A-long-test-password-2026",
+        first_name: "Availability",
+        last_name: "Student",
+      },
+    });
+    assert.equal(studentRegistration.status, 201);
+    const student = (await studentRegistration.json()).data;
+
+    const hostelResponse = await request("/api/v1/admin/hostels", {
+      method: "POST",
+      cookie,
+      requestOrigin: origin,
+      body: {
+        name: "Availability Test Hostel",
+        description: "Availability test.",
+        address: "University Road",
+        image_urls: [],
+      },
+    });
+    assert.equal(hostelResponse.status, 201);
+    const hostel = (await hostelResponse.json()).data;
+
+    const roomResponse = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      {
+        method: "POST",
+        cookie,
+        requestOrigin: origin,
+        body: {
+          room_number: "B-04",
+          description: "Available room test.",
+          nightly_rate: "800.00",
+          capacity: 2,
+        },
+      },
+    );
+    assert.equal(roomResponse.status, 201);
+    const room = (await roomResponse.json()).data;
+    await pool.query(
+      `INSERT INTO bookings
+         (user_id, room_id, check_in, check_out, guest_count, total_amount)
+       VALUES ($1, $2, '2027-01-10', '2027-01-12', 2, '1600.00')`,
+      [student.id, room.id],
+    );
+
+    const overlap = await request(
+      `/api/v1/hostels/${hostel.id}/rooms?check_in=2027-01-11&check_out=2027-01-13&guest_count=2`,
+    );
+    assert.equal(overlap.status, 200);
+    assert.deepEqual((await overlap.json()).data, []);
+
+    const adjacent = await request(
+      `/api/v1/hostels/${hostel.id}/rooms?check_in=2027-01-12&check_out=2027-01-14&guest_count=2`,
+    );
+    assert.equal(adjacent.status, 200);
+    const adjacentBody = await adjacent.json();
+    assert.equal(adjacentBody.data.length, 1);
+    assert.equal(adjacentBody.data[0].available, true);
+
+    const overCapacity = await request(
+      `/api/v1/hostels/${hostel.id}/rooms?guest_count=3`,
+    );
+    assert.equal(overCapacity.status, 200);
+    assert.deepEqual((await overCapacity.json()).data, []);
+
+    const invalidDates = await request(
+      `/api/v1/hostels/${hostel.id}/rooms?check_in=2027-02-31&check_out=2027-03-02`,
+    );
+    assert.equal(invalidDates.status, 400);
+
+    const capacityConflict = await request(`/api/v1/admin/rooms/${room.id}`, {
+      method: "PATCH",
+      cookie,
+      requestOrigin: origin,
+      body: { capacity: 1 },
+    });
+    assert.equal(capacityConflict.status, 409);
+
+    const unchanged = await request(
+      `/api/v1/admin/hostels/${hostel.id}/rooms`,
+      { cookie },
+    );
+    assert.equal((await unchanged.json()).data[0].capacity, 2);
+  });
+
   it("returns standardized errors for unknown paths and malformed JSON", async () => {
     const missing = await request("/api/v1/not-a-route");
     assert.equal(missing.status, 404);
