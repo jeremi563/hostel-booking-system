@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import pool from "./config/database.js";
 import { createAuthenticationIntegration } from "./integrations/authentication.js";
+import { createHostelRouter } from "./features/hostel-management/routes.js";
 import { createTransactionRouter } from "../../members/member-07-transactions/src/routes/transaction.routes.js";
 
 const REQUIRED_SCHEMA = {
@@ -25,6 +26,8 @@ const REQUIRED_SCHEMA = {
     "nightly_rate",
     "capacity",
     "is_active",
+    "created_at",
+    "updated_at",
   ],
   bookings: [
     "id",
@@ -251,6 +254,16 @@ export function createApp({
   app.use(
     "/api/v1",
     createTransactionRouter(db, () => express.Router(), auth.authenticate),
+  );
+  app.use(
+    "/api/v1",
+    createHostelRouter(
+      db,
+      () => express.Router(),
+      auth.authenticate,
+      auth.requireRole,
+      auth.protectStateChange,
+    ),
   );
 
   app.use((req, _res, next) => {
