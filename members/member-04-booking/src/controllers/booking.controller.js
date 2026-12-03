@@ -1,81 +1,166 @@
-const bookingService = require('../services/booking.service');
-const { randomUUID } = require('node:crypto');
+const { randomUUID } = require("node:crypto");
+const bookingService = require("../services/booking.service");
+const {
+  forbiddenError,
+  validationError,
+} = require("../errors");
+const {
+  parseAdminListQuery,
+  parseStudentListQuery,
+  validateCreateBooking,
+  validateUuid,
+} = require("../validation");
 
-function sendError(req, res, status, code, message) {
-    return res.status(status).json({
-        error: {
-            code,
-            message,
-            details: [],
-            request_id: req.id || `req_${randomUUID()}`
-        }
-    });
+function sendAuthError(req, res, statusCode, code, message) {
+  res.status(statusCode).json({
+    error: {
+      code,
+      message,
+      details: [],
+      request_id: req.id ?? `req_${randomUUID()}`,
+    },
+  });
 }
 
-/**
- * The Manager.
- * Handles the HTTP request and response.
- */
-const createBooking = async (req, res) => {
-    try {
-        if (!req.auth || typeof req.auth.userId !== 'string' || !req.auth.userId) {
-            return sendError(req, res, 401, 'UNAUTHENTICATED', 'Authentication is required.');
-        }
+function assertAuthenticated(req, res) {
+  if (
+    !req.auth ||
+    typeof req.auth.userId !== "string" ||
+    req.auth.userId.length === 0
+  ) {
+    sendAuthError(req, res, 401, "UNAUTHENTICATED", "Authentication is required.");
+    return false;
+  }
+  return true;
+}
 
-        if (req.auth.role !== 'student') {
-            return sendError(req, res, 403, 'FORBIDDEN', 'You do not have permission to create a booking.');
-        }
+function assertRole(req, res, role) {
+  if (!assertAuthenticated(req, res)) {
+    return false;
+  }
+  if (req.auth.role !== role) {
+    sendAuthError(
+      req,
+      res,
+      403,
+      "FORBIDDEN",
+      "You do not have permission to perform this action.",
+    );
+    return false;
+  }
+  return true;
+}
 
-        const userId = req.auth.userId;
-        const bookingData = req.body;
-        
-        // 3. Start a database transaction (so if something fails, it rolls back)
-        // Note: We will need Member 5's actual DB client here. For now, we mock it.
-        // const client = await db.pool.connect(); 
-        const mockClient = { query: async () => {} }; // Fake client for structure
+function assertEmptyQuery(query) {
+  if (Object.keys(query).length > 0) {
+    throw validationError(Object.keys(query)[0], "is not allowed");
+  }
+}
 
-        // 4. Call the Brain (Service)
-        const newBooking = await bookingService.createBooking(mockClient, userId, bookingData);
+function assertNoBody(body) {
+  if (
+    body !== undefined &&
+    (body === null ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length > 0)
+  ) {
+    throw validationError("body", "must be empty");
+  }
+}
 
-        // 5. Send success back to the frontend
-        res.status(201).json({
-            data: newBooking
-        });
+function createBookingController({
+  db,
+  withTransaction,
+  windowMinutes,
+}) {
+  return {
+    createBooking: async (req, res) => {
+      if (!assertRole(req, res, "student")) {
+        return;
+      }
+      assertEmptyQuery(req.query);
+      const bookingData = validateCreateBooking(req.body);
+      const result = await bookingService.createBooking(
+        db,
+        req.auth.userId,
+        bookingData,
+        withTransaction,
+      );
+      return res.status(201).json({ data: result });
+    },
 
-    } catch (error) {
-        console.error(error);
+    listStudentBookings: async (req, res) => {
+      if (!assertRole(req, res, "student")) {
+        return;
+      }
+      const filters = parseStudentListQuery(req.query);
+      const result = await bookingService.listStudentBookings(
+        db,
+        req.auth.userId,
+        filters,
+      );
+      return res.status(200).json(result);
+    },
 
-        // Catch PostgreSQL's double-booking exclusion constraint error!
-        // Error code 23P01 means exclusion_violation
-        if (error.code === '23P01') {
-            return res.status(409).json({
-                error: {
-                    code: "CONFLICT",
-                    message: "This room is already booked for the selected dates. Please choose different dates."
-                }
-            });
-        }
+    getBooking: async (req, res) => {
+      if (!assertAuthenticated(req, res)) {
+        return;
+      }
+      assertEmptyQuery(req.query);
+      const bookingId = validateUuid(req.params.bookingId, "booking_id");
+      if (req.auth.role === "admin") {
+        return res
+          .status(200)
+          .json(await bookingService.getAdminBooking(db, bookingId));
+      }
+      if (req.auth.role !== "student") {
+        throw forbiddenError("You do not have access to this booking.");
+      }
+      return res
+        .status(200)
+        .json(
+          await bookingService.getBooking(db, bookingId, req.auth.userId),
+        );
+    },
 
-        // Catch our custom validation errors from the Service
-        if (error.message.includes('VALIDATION_ERROR')) {
-            return res.status(400).json({
-                error: {
-                    code: "VALIDATION_ERROR",
-                    message: error.message.replace('VALIDATION_ERROR: ', '')
-                }
-            });
-        }
+    listAdminBookings: async (req, res) => {
+      if (!assertRole(req, res, "admin")) {
+        return;
+      }
+      const filters = parseAdminListQuery(req.query);
+      const result = await bookingService.listAdminBookings(db, filters);
+      return res.status(200).json(result);
+    },
 
-        // Catch everything else (500 Internal Server Error)
-        res.status(500).json({
-            error: {
-                code: "INTERNAL_ERROR",
-                message: "Something went wrong while creating the booking."
-            }
-        });
-    }
-};
+    expireBooking: async (req, res) => {
+      if (!assertRole(req, res, "admin")) {
+        return;
+      }
+      assertEmptyQuery(req.query);
+      assertNoBody(req.body);
+      const bookingId = validateUuid(req.params.bookingId, "booking_id");
+      const result = await bookingService.expireBooking(
+        db,
+        bookingId,
+        windowMinutes,
+        withTransaction,
+      );
+      return res.status(200).json(result);
+    },
+  };
+}
+
+async function createBooking(req, res) {
+  const controller = createBookingController({
+    db: req.app?.locals?.db,
+    withTransaction: req.app?.locals?.withTransaction,
+    windowMinutes: 15,
+  });
+  return controller.createBooking(req, res);
+}
 
 module.exports = {
-    createBooking
+  createBooking,
+  createBookingController,
 };

@@ -2,7 +2,7 @@
 
 This is the complete REST route contract for CampusStay. All paths use the `/api/v1` prefix. No route should be added or renamed independently of this document and `API_CONTRACT.md`.
 
-The contract currently defines **27 feature endpoints**: authentication/users (5), hostel management (6), room management (6), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (3). Health and readiness are separate infrastructure endpoints.
+The contract currently defines **28 feature endpoints**: authentication/users (5), hostel management (6), room management (6), bookings (3), payment status (1), STK Push (1), callbacks (1), student transaction history (1), and administrator operations (4). Health and readiness are separate infrastructure endpoints.
 
 ## Conventions applying to every endpoint
 
@@ -206,6 +206,8 @@ The contract currently defines **27 feature endpoints**: authentication/users (5
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
 - **Validation:** Require UUID; student access is owner-scoped; avoid disclosing another user's record existence (return `404`).
 
+Bookings are reserved and priced in one PostgreSQL transaction. The database exclusion constraint and room-row lock prevent overlapping reservations from exceeding whole-room capacity; checkout is exclusive, so a new stay may begin on the previous booking's checkout date. The authenticated student is always the owner; client-supplied user IDs, prices, and statuses are not accepted.
+
 ## 5. Payments
 
 ### `GET /api/v1/payments/{payment_id}`
@@ -253,10 +255,18 @@ The contract currently defines **27 feature endpoints**: authentication/users (5
 ### `GET /api/v1/admin/bookings`
 
 - **Purpose / access:** Search reservation records for operations. Admin only.
-- **Headers/params:** Session cookie; optional `status`, `from`, `to`, `page`, `page_size`; no body.
+- **Headers/params:** Session cookie; optional `status`, `hostel_id`, `check_in_from`, `check_in_to`, `page`, `page_size`; no body.
 - **Success:** `200 OK`; `{"data":[{"id":"d12e4567-e89b-12d3-a456-426614174000","user_id":"a12e4567-e89b-12d3-a456-426614174000","room_id":"c12e4567-e89b-12d3-a456-426614174000","check_in":"2026-09-01","check_out":"2026-09-04","guest_count":2,"total_amount":"3750.00","currency":"KES","status":"confirmed","payment_status":"succeeded"}],"meta":{"page":1,"page_size":20,"total":1}}`.
 - **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `500 INTERNAL_ERROR`.
-- **Validation:** Validate status/date range and pagination; return minimum personal data required for administration.
+- **Validation:** Validate status/date range, hostel UUID, and pagination; return minimum personal data required for administration.
+
+### `POST /api/v1/admin/bookings/{booking_id}/expire`
+
+- **Purpose / access:** Operationally expire one eligible unpaid reservation. Admin only.
+- **Headers/params:** Session cookie, CSRF/origin protection; UUID path; no query/body.
+- **Success:** `200 OK`; returns the booking with `status: "expired"` and its payment obligation with `status: "cancelled"`. Repeating an expiry for an already expired booking is idempotent.
+- **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+- **Validation:** Only due `awaiting_payment` bookings with no unresolved M-Pesa attempt may expire. Confirmed, processing, succeeded, pending-provider, or unknown-provider payments remain reserved.
 
 ### `GET /api/v1/admin/transactions`
 
@@ -279,5 +289,6 @@ The contract currently defines **27 feature endpoints**: authentication/users (5
 1. Session-cookie persistence and CSRF mechanism are proposed, not yet deployment-approved. The API examples assume HttpOnly session cookies.
 2. Daraja callback acknowledgment, available verification/reconciliation path, and provider retry behavior must be checked against the exact Daraja product/version before implementation.
 3. Cancellation/refund endpoints and state transitions are omitted because policy is pending.
-4. Automatic expiry duration for unpaid `awaiting_payment` bookings is pending. Until decided, no timer-driven expiration behavior is specified.
-5. Registration/password policy limits, administrator account provisioning, and image hosting/storage method need deployment/product policy; no public admin signup or file-upload endpoint is defined.
+4. The configurable payment window defaults to 15 minutes; set `BOOKING_PAYMENT_WINDOW_MINUTES` (1–10080) to override it. Run `npm run bookings:expire` periodically from a supervised scheduler. Expiry is idempotent and skips unresolved provider attempts.
+5. Before mounting/enabling the Member 06 STK initiation routes, coordinate payment-attempt creation/state reservation with expiry. An initiation already in flight can otherwise race expiry before the provider attempt is persisted.
+6. Registration/password policy limits, administrator account provisioning, and image hosting/storage method need deployment/product policy; no public admin signup or file-upload endpoint is defined.

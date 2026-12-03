@@ -13,6 +13,7 @@
     "test:db": "node scripts/test-db.js",
     "test:auth": "node --test ../members/member-03-authentication/tests/*.test.js tests/authentication/*.test.js",
     "test:transactions": "node scripts/test-db.js --transactions",
+    "bookings:expire": "node scripts/expire-bookings.js",
     "test:db:connection": "node test-db.js"
   },
   "dependencies": {

@@ -1,11 +1,14 @@
 import pool from '../config/database.js';
 
-export async function withTransaction(callback) {
+export async function withTransaction(callback, db = pool) {
   if (typeof callback !== 'function') {
     throw new TypeError('withTransaction callback must be a function');
   }
+  if (!db || typeof db.connect !== 'function') {
+    throw new TypeError('withTransaction requires a PostgreSQL pool');
+  }
 
-  const client = await pool.connect();
+  const client = await db.connect();
   let transactionStarted = false;
 
   try {

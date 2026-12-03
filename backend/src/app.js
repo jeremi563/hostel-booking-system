@@ -3,7 +3,10 @@ import express from "express";
 import pool from "./config/database.js";
 import { createAuthenticationIntegration } from "./integrations/authentication.js";
 import { createHostelRouter } from "./features/hostel-management/routes.js";
+import bookingModule from "../../members/member-04-booking/src/routes/booking.routes.js";
+import bookingValidation from "../../members/member-04-booking/src/validation.js";
 import { createTransactionRouter } from "../../members/member-07-transactions/src/routes/transaction.routes.js";
+import { withTransaction } from "./utils/transaction.js";
 
 const REQUIRED_SCHEMA = {
   users: [
@@ -55,6 +58,8 @@ const REQUIRED_SCHEMA = {
 
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "DELETE"]);
 const ALLOWED_HEADERS = new Set(["content-type", "x-request-id"]);
+const { createBookingRouter } = bookingModule;
+const { readPaymentWindowMinutes } = bookingValidation;
 
 function getAllowedOrigins(env) {
   const configuredOrigin =
@@ -264,6 +269,20 @@ export function createApp({
       auth.requireRole,
       auth.protectStateChange,
     ),
+  );
+  app.use(
+    "/api/v1",
+    createBookingRouter({
+      createRouter: () => express.Router(),
+      db,
+      withTransaction,
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      protectStateChange: auth.protectStateChange,
+      windowMinutes: readPaymentWindowMinutes(
+        env.BOOKING_PAYMENT_WINDOW_MINUTES,
+      ),
+    }),
   );
 
   app.use((req, _res, next) => {
