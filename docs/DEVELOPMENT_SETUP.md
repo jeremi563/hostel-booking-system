@@ -34,7 +34,7 @@ psql "postgresql://campusstay_app:replace-with-local-password@localhost:5432/cam
   -v ON_ERROR_STOP=1 -f database/migrations/001_initial_schema.sql
 ```
 
-The migration enables `btree_gist` for overlap prevention. If the extension is unavailable, install the PostgreSQL contrib package for your distribution or request database administrator support; do not remove the exclusion constraint as a workaround.
+The migration enables `pgcrypto` for UUID generation and `btree_gist` for overlap prevention. If the extensions are unavailable, install the PostgreSQL contrib package for your distribution or request database administrator support; do not remove the exclusion constraint as a workaround.
 
 ## Install and run
 
@@ -57,7 +57,11 @@ The frontend is configured for `http://127.0.0.1:5173`; the API default is `http
 ```sh
 cd frontend && npm run lint && npm run build
 cd backend && npm run lint
+cd backend && npm run test:db:connection
+cd backend && npm run test:db
 ```
+
+The backend currently exposes `GET /api/v1/health` for database connectivity verification. The disposable `campusstay_test` database must be used for integration tests; do not run destructive test resets against development or production data.
 
 Use the Postman requests/examples in `API_DOCUMENTATION.md` after corresponding endpoints are implemented. Use a disposable local database for tests; never use production data.
 
