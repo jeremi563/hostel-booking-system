@@ -8,7 +8,7 @@
 //
 //     import { createTransactionRouter } from "<path>/transaction.routes.js";
 //     app.use("/api/v1", authenticationMiddleware);          // Member 03: sets req.auth
-//     app.use("/api/v1", createTransactionRouter(pool));     // pool: Member 05's pg pool
+//     app.use("/api/v1", createTransactionRouter(pool, createRouter, authenticate));
 //
 // The full URLs below are written out here (instead of mounting this router
 // at "/users" or "/admin") because the three endpoints live under different
@@ -18,16 +18,34 @@
 //     GET /api/v1/admin/reports/transactions/summary
 // =============================================================================
 
-import { Router } from "express";
 import { createTransactionController } from "../controllers/transaction.controller.js";
 
-export function createTransactionRouter(db) {
-  const router = Router();
+export function createTransactionRouter(db, createRouter, authenticate) {
+  if (
+    !db ||
+    typeof db.query !== "function" ||
+    typeof createRouter !== "function" ||
+    typeof authenticate !== "function"
+  ) {
+    throw new Error(
+      "createTransactionRouter requires a database, router factory, and authentication middleware.",
+    );
+  }
+
+  const router = createRouter();
   const controller = createTransactionController(db);
 
-  router.get("/users/me/transactions", controller.listMyTransactions);
-  router.get("/admin/transactions", controller.listAllTransactions);
-  router.get("/admin/reports/transactions/summary", controller.getSummary);
+  router.get(
+    "/users/me/transactions",
+    authenticate,
+    controller.listMyTransactions,
+  );
+  router.get("/admin/transactions", authenticate, controller.listAllTransactions);
+  router.get(
+    "/admin/reports/transactions/summary",
+    authenticate,
+    controller.getSummary,
+  );
 
   return router;
 }

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
@@ -170,7 +171,7 @@ async function truncateTestDatabase(config) {
   await client.connect();
   try {
     await client.query(
-      "TRUNCATE mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE",
+      "TRUNCATE auth_sessions, mpesa_transactions, payments, bookings, rooms, hostels, users CASCADE",
     );
   } finally {
     await client.end();
@@ -281,6 +282,7 @@ async function runDatabaseTests() {
     PGDATABASE: config.database,
     PGUSER: config.user,
     PGPASSWORD: config.password,
+    SESSION_SECRET: randomBytes(32).toString("hex"),
     CAMPUSSTAY_TEST_MODE: "1",
     CAMPUSSTAY_TEST_DATABASE: config.database,
   };
@@ -291,11 +293,15 @@ async function runDatabaseTests() {
   }
 
   console.log(`Prepared local PostgreSQL test database "${config.database}".`);
-  const result = spawnSync(process.execPath, ["--test", ...testFiles], {
-    cwd: backendDirectory,
-    env: testEnvironment,
-    stdio: "inherit",
-  });
+  const result = spawnSync(
+    process.execPath,
+    ["--test", "--test-concurrency=1", ...testFiles],
+    {
+      cwd: backendDirectory,
+      env: testEnvironment,
+      stdio: "inherit",
+    },
+  );
   if (result.error) {
     throw result.error;
   }

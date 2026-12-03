@@ -7,18 +7,22 @@
  * Mount this router at /api/v1 in the shared backend.
  */
 
-import { Router } from "express";
-
 export function createAuthRoutes({
   authController,
   authenticate,
   protectStateChange,
+  createRouter,
 }) {
-  if (!authController || !authenticate || !protectStateChange) {
+  if (
+    !authController ||
+    !authenticate ||
+    !protectStateChange ||
+    typeof createRouter !== "function"
+  ) {
     throw new Error("Authentication route dependencies are required.");
   }
 
-  const router = Router();
+  const router = createRouter();
 
   // Public routes
   router.post(
