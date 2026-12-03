@@ -109,7 +109,7 @@ async function findTransactions(db, filters) {
 }
 
 // STUDENT: only transactions whose booking belongs to `userId`.
-// `userId` must come from the logged-in user (req.user.id), never from the
+// `userId` must come from the logged-in user (req.auth.userId), never from the
 // request's query string or body.
 export async function findStudentTransactions(db, userId, filters) {
   // Safety net: if a bug ever passes an empty userId, the WHERE clause would

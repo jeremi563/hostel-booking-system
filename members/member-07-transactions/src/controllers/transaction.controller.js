@@ -8,8 +8,8 @@
 //
 // WHO IS THE USER?
 //   Member 03's authentication middleware must run BEFORE these handlers and
-//   set `req.user = { id, role }` (role is "student" or "admin"). We do not
-//   build authentication here. If `req.user` is missing we answer 401, so the
+//   set `req.auth = { userId, sessionId, role }`. We do not build authentication
+//   here. If `req.auth` is missing we answer 401, so the
 //   endpoints are safe ("fail closed") even if the middleware is forgotten.
 //
 // WHY A FACTORY FUNCTION?
@@ -44,14 +44,18 @@ function sendError(req, res, status, code, message, details = []) {
 // Returns true if the request may continue. Otherwise it has already sent a
 // 401 or 403 response and returns false - the handler must then `return`.
 function isAllowed(req, res, requiredRole) {
-  const user = req.user;
+  const auth = req.auth;
 
-  if (!user || typeof user.id !== "string" || user.id.length === 0) {
+  if (
+    !auth ||
+    typeof auth.userId !== "string" ||
+    auth.userId.length === 0
+  ) {
     sendError(req, res, 401, "UNAUTHENTICATED", "Authentication is required.");
     return false;
   }
 
-  if (user.role !== requiredRole) {
+  if (auth.role !== requiredRole) {
     sendError(req, res, 403, "FORBIDDEN", "You do not have access to this resource.");
     return false;
   }
@@ -80,10 +84,14 @@ export function createTransactionController(db) {
     }
 
     try {
-      // IMPORTANT: the user id comes from req.user (set by the login system),
+      // IMPORTANT: the user id comes from req.auth (set by the login system),
       // NEVER from req.query or req.body. A `?user_id=...` parameter is
       // simply ignored, so a student cannot ask for someone else's records.
-      const result = await listStudentTransactions(db, req.user.id, req.query);
+      const result = await listStudentTransactions(
+        db,
+        req.auth.userId,
+        req.query,
+      );
       return res.status(200).json(result);
     } catch (error) {
       return handleError(req, res, error);

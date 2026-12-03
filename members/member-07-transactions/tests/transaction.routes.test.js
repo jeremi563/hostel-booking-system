@@ -3,15 +3,15 @@
 // endpoints with fetch(). It is skipped automatically when Express cannot be
 // found from this folder.
 //
-// Why Express might be "not found": Express is installed in backend/, but this
-// module lives in members/, and Node only looks for packages in parent
-// folders. To run this test BEFORE the module is merged into backend/src,
-// install Express next to the module (not saved anywhere):
+// Express is installed in backend/, but this module lives in members/, and
+// Node only looks for packages in parent folders. To run this test before the
+// module is merged into backend/src, install Express next to the module (not
+// saved anywhere):
 //     cd members/member-07-transactions && npm install --no-save express@5
 // (do not commit the node_modules folder that creates).
 //
 // The login in this file is a TEST-ONLY fake: it reads two headers and sets
-// req.user. Real login is Member 03's job.
+// req.auth. Real login is Member 03's job.
 // =============================================================================
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -58,7 +58,11 @@ describe(
       app.use((req, _res, next) => {
         const role = req.get("x-test-role");
         if (role) {
-          req.user = { id: req.get("x-test-user-id"), role };
+          req.auth = {
+            userId: req.get("x-test-user-id"),
+            role,
+            sessionId: "test-session",
+          };
         }
         next();
       });

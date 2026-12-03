@@ -6,9 +6,9 @@ import { describe, it } from "node:test";
 import { createTransactionController } from "../src/controllers/transaction.controller.js";
 import { createFakeDb, makeRow } from "./fake-db.js";
 
-const STUDENT_A = { id: "11111111-1111-1111-1111-111111111111", role: "student" };
-const STUDENT_B = { id: "22222222-2222-2222-2222-222222222222", role: "student" };
-const ADMIN = { id: "99999999-9999-9999-9999-999999999999", role: "admin" };
+const STUDENT_A = { userId: "11111111-1111-1111-1111-111111111111", role: "student" };
+const STUDENT_B = { userId: "22222222-2222-2222-2222-222222222222", role: "student" };
+const ADMIN = { userId: "99999999-9999-9999-9999-999999999999", role: "admin" };
 
 // A pretend `res` that remembers the status code and JSON body it was given.
 function createFakeRes() {
@@ -26,11 +26,11 @@ function createFakeRes() {
   };
 }
 
-// Calls one handler and returns { res, db } so tests can inspect both.
+// Calls one handler with the shared req.auth contract and returns { res, db }.
 async function callHandler(handlerName, { user, query = {}, dbOptions } = {}) {
   const db = createFakeDb(dbOptions);
   const controller = createTransactionController(db);
-  const req = { user, query };
+  const req = { auth: user, query };
   const res = createFakeRes();
   await controller[handlerName](req, res);
   return { res, db };
@@ -51,7 +51,7 @@ describe("GET /users/me/transactions (listMyTransactions)", () => {
     assert.equal(db.calls.length, 0);
   });
 
-  it("returns 401 when req.user has no id", async () => {
+  it("returns 401 when req.auth has no userId", async () => {
     const { res, db } = await callHandler("listMyTransactions", { user: { role: "student" } });
     assertErrorEnvelope(res, 401, "UNAUTHENTICATED");
     assert.equal(db.calls.length, 0);
@@ -75,29 +75,29 @@ describe("GET /users/me/transactions (listMyTransactions)", () => {
     assert.equal(db.calls.length, 2);
     for (const call of db.calls) {
       assert.ok(call.sql.includes("b.user_id = $1"));
-      assert.equal(call.values[0], STUDENT_A.id);
+      assert.equal(call.values[0], STUDENT_A.userId);
     }
   });
 
   it("ignores a user_id supplied in the query string (cannot read others' data)", async () => {
     const { res, db } = await callHandler("listMyTransactions", {
       user: STUDENT_A,
-      query: { user_id: STUDENT_B.id, userId: STUDENT_B.id },
+      query: { user_id: STUDENT_B.userId, userId: STUDENT_B.userId },
       dbOptions: { rows: [] },
     });
 
     assert.equal(res.statusCode, 200);
     for (const call of db.calls) {
-      assert.equal(call.values[0], STUDENT_A.id);
-      assert.ok(!call.values.includes(STUDENT_B.id));
+      assert.equal(call.values[0], STUDENT_A.userId);
+      assert.ok(!call.values.includes(STUDENT_B.userId));
     }
   });
 
   it("two different students produce two different, isolated queries", async () => {
     const a = await callHandler("listMyTransactions", { user: STUDENT_A });
     const b = await callHandler("listMyTransactions", { user: STUDENT_B });
-    assert.equal(a.db.calls[0].values[0], STUDENT_A.id);
-    assert.equal(b.db.calls[0].values[0], STUDENT_B.id);
+    assert.equal(a.db.calls[0].values[0], STUDENT_A.userId);
+    assert.equal(b.db.calls[0].values[0], STUDENT_B.userId);
   });
 
   it("returns 200 with an empty list when the student has no transactions", async () => {

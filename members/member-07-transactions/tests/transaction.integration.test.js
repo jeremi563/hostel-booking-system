@@ -1,11 +1,11 @@
 // =============================================================================
-// REAL-DATABASE test (opt-in). It is skipped unless TEST_DATABASE_URL is set.
+// REAL-DATABASE test (opt-in). Run through `npm run test:transactions`, or set
+// a local TEST_DATABASE_URL explicitly.
 //
 // Why it exists: the other tests use a fake database, so they cannot prove
 // that our SQL actually works in PostgreSQL or that a student really cannot
 // see another student's rows. This test runs the real service + repository
-// against a real PostgreSQL database that already has
-// database/migrations/001_initial_schema.sql applied.
+// against a real PostgreSQL database with the existing migrations applied.
 //
 // REQUIREMENTS
 //   - A DISPOSABLE, freshly migrated, EMPTY database (never production data).
@@ -14,24 +14,33 @@
 // SAFETY: everything happens inside one transaction that is ROLLED BACK at the
 // end, so no test data is left behind.
 //
-// RUN:
-//   TEST_DATABASE_URL="postgresql://user:pass@localhost:5432/campusstay_test" \
-//     node --test members/member-07-transactions/tests/transaction.integration.test.js
+// Direct URL use is validated as a local `_test` database by test-db.js.
 // =============================================================================
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { after, before, describe, it } from "node:test";
+import { resolveTestDatabaseConfig } from "../../../backend/scripts/test-db.js";
 import {
   getTransactionSummary,
   listAdminTransactions,
   listStudentTransactions,
 } from "../src/services/transaction.service.js";
 
-const databaseUrl = process.env.TEST_DATABASE_URL;
+const testMode =
+  process.env.CAMPUSSTAY_TEST_MODE === "1" &&
+  process.env.PGDATABASE === process.env.CAMPUSSTAY_TEST_DATABASE;
+const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL || testMode);
+const databaseConfig = hasTestDatabase
+  ? resolveTestDatabaseConfig()
+  : null;
 
 describe(
   "Member 07 against a real PostgreSQL database",
-  { skip: databaseUrl ? false : "set TEST_DATABASE_URL to run this test" },
+  {
+    skip: databaseConfig
+      ? false
+      : "run through npm run test:transactions or set TEST_DATABASE_URL",
+  },
   () => {
     let client;
     const ids = {}; // ids of the rows we create
@@ -61,7 +70,17 @@ describe(
       );
       const pg = requireFromBackend("pg");
 
-      client = new pg.Client({ connectionString: databaseUrl });
+      client = new pg.Client({
+        host: databaseConfig.host,
+        port: databaseConfig.port,
+        database: databaseConfig.database,
+        user: databaseConfig.user,
+        password: databaseConfig.password,
+        ssl:
+          databaseConfig.sslMode === "require"
+            ? { rejectUnauthorized: true }
+            : false,
+      });
       await client.connect();
       await client.query("BEGIN"); // rolled back in after()
 

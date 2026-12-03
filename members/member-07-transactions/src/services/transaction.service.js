@@ -263,7 +263,7 @@ function toLimitAndOffset(page, pageSize) {
 // The three things the API can do
 // -----------------------------------------------------------------------------
 
-// STUDENT history. `userId` MUST be the logged-in user's id (req.user.id).
+// STUDENT history. `userId` MUST be the logged-in user's id (req.auth.userId).
 export async function listStudentTransactions(db, userId, query) {
   const filters = parseListQuery(query);
   const result = await findStudentTransactions(db, userId, {

@@ -59,9 +59,13 @@ cd frontend && npm run lint && npm run build
 cd backend && npm run lint
 cd backend && npm run test:db:connection
 cd backend && npm run test:db
+cd backend && npm run test:auth
+cd backend && npm run test:transactions
 ```
 
-The backend currently exposes `GET /api/v1/health` for database connectivity verification. The disposable `campusstay_test` database must be used for integration tests; do not run destructive test resets against development or production data.
+`npm run test:db` uses `TEST_DATABASE_URL` or the `TEST_PG*` variables when supplied. Otherwise it derives a local test database name by appending `_test` to `PGDATABASE`. The command refuses remote hosts and database names that are not test-only, creates the local test database if needed, applies unapplied SQL migrations, then runs the database suite. The database role must be allowed to create a database the first time. Tests truncate only this validated local `_test` database; they never connect to production.
+
+The backend currently exposes `GET /api/v1/health` for database connectivity verification. Use the Postman requests/examples in `API_DOCUMENTATION.md` after corresponding endpoints are implemented.
 
 Use the Postman requests/examples in `API_DOCUMENTATION.md` after corresponding endpoints are implemented. Use a disposable local database for tests; never use production data.
 
