@@ -3,6 +3,8 @@ import express from "express";
 import pool from "./config/database.js";
 import { createAuthenticationIntegration } from "./integrations/authentication.js";
 import { createHostelRouter } from "./features/hostel-management/routes.js";
+import { createDarajaClient } from "../../members/member-06-mpesa-payments/src/providers/daraja.client.js";
+import { createPaymentRoutes } from "../../members/member-06-mpesa-payments/src/routes/payment.routes.js";
 import bookingModule from "../../members/member-04-booking/src/routes/booking.routes.js";
 import bookingValidation from "../../members/member-04-booking/src/validation.js";
 import { createTransactionRouter } from "../../members/member-07-transactions/src/routes/transaction.routes.js";
@@ -49,15 +51,21 @@ const REQUIRED_SCHEMA = {
     "payment_id",
     "checkout_request_id",
     "mpesa_receipt_number",
+    "idempotency_key",
     "phone_number",
     "amount",
     "status",
     "callback_payload",
+    "reconciliation_required",
   ],
 };
 
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PATCH", "DELETE"]);
-const ALLOWED_HEADERS = new Set(["content-type", "x-request-id"]);
+const ALLOWED_HEADERS = new Set([
+  "content-type",
+  "idempotency-key",
+  "x-request-id",
+]);
 const { createBookingRouter } = bookingModule;
 const { readPaymentWindowMinutes } = bookingValidation;
 
@@ -200,6 +208,7 @@ export function createApp({
   db = pool,
   authIntegration,
   env = process.env,
+  paymentProvider,
 } = {}) {
   if (!db || typeof db.query !== "function") {
     throw new TypeError("The application requires a PostgreSQL-compatible pool.");
@@ -214,6 +223,7 @@ export function createApp({
       allowedOrigins,
       env,
     });
+  const provider = paymentProvider ?? createDarajaClient({ env });
 
   const app = express();
   app.disable("x-powered-by");
@@ -282,6 +292,18 @@ export function createApp({
       windowMinutes: readPaymentWindowMinutes(
         env.BOOKING_PAYMENT_WINDOW_MINUTES,
       ),
+    }),
+  );
+  app.use(
+    "/api/v1",
+    createPaymentRoutes({
+      createRouter: () => express.Router(),
+      db,
+      withTransaction,
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      protectStateChange: auth.protectStateChange,
+      provider,
     }),
   );
 

@@ -12,7 +12,7 @@ The PostgreSQL schema is in the ordered SQL files under `database/migrations/`. 
 | `rooms` | Whole-room inventory and nightly price | `id uuid` PK; `hostel_id` FK; room number unique per hostel; positive `nightly_rate numeric(12,2)`; positive `capacity`; active flag |
 | `bookings` | Room reservation over dates | `id uuid` PK; user and room FKs; `check_in`, `check_out`; guest count; trusted `total_amount`; KES currency; standardized status; no overlapping active date ranges for a room |
 | `payments` | Full payment obligation for one booking | `id uuid` PK; unique `booking_id` FK; amount/currency; payment status; `paid_at` |
-| `mpesa_transactions` | Each M-Pesa STK Push attempt/callback result | `id uuid` PK; `payment_id` FK; provider request IDs; result; unique `checkout_request_id`; unique nullable receipt; phone, amount, status, callback payload and timestamps |
+| `mpesa_transactions` | Each M-Pesa STK Push attempt/callback result | `id uuid` PK; `payment_id` FK; provider request IDs; result; nullable unique `checkout_request_id` until provider response; nullable per-payment idempotency key; unique nullable receipt; phone, amount, status, reconciliation flag, sanitized callback data and timestamps |
 
 Application IDs are generated UUIDs. Migration 001 enables `pgcrypto` for `gen_random_uuid()` and `btree_gist` for the room/date exclusion constraint. Migration 002 adds the revocable auth-session store.
 
@@ -29,7 +29,7 @@ erDiagram
   PAYMENTS ||--o{ MPESA_TRANSACTIONS : attempted_as
 ```
 
-A payment is the logical amount owed for a booking and is unique per booking. Each `mpesa_transactions` row is a separate STK Push attempt. This preserves retry history and provider receipts without creating multiple payment obligations. A booking is not paid because a request was initiated: verified callback processing updates the attempt, payment, and booking together.
+A payment is the logical amount owed for a booking and is unique per booking. Each `mpesa_transactions` row is a separate STK Push attempt. This preserves retry history and provider receipts without creating multiple payment obligations. A pending attempt and `processing` payment are committed before the provider call so booking expiry cannot release a room during initiation. A booking is not paid because a request was initiated: independently verified results update the attempt, payment, and eligible booking together.
 
 ## Status values
 
@@ -37,7 +37,7 @@ A payment is the logical amount owed for a booking and is unique per booking. Ea
 - Payment: `pending`, `processing`, `succeeded`, `failed`, `cancelled`, `refunded`.
 - M-Pesa transaction: `pending`, `succeeded`, `failed`, `cancelled`, `unknown`.
 
-`cancelled`, `expired`, and `refunded` values exist for operational completeness. User-initiated cancellation/refund policy remains unapproved. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); the operational expiry command expires only due `awaiting_payment` bookings whose payment is pending/failed/cancelled and which have no pending, unknown, or succeeded provider attempt.
+`cancelled`, `expired`, and `refunded` values exist for operational completeness. User-initiated cancellation/refund policy remains unapproved. Unpaid bookings default to a configurable 15-minute payment window (`BOOKING_PAYMENT_WINDOW_MINUTES`); the operational expiry command expires only due `awaiting_payment` bookings whose payment is pending/failed/cancelled and which have no pending, unknown, or succeeded provider attempt. A verified late payment is stored as succeeded while its booking remains expired; `reconciliation_required` marks it for manual handling.
 
 ## Constraints, indexes, and integrity
 
@@ -49,6 +49,7 @@ A payment is the logical amount owed for a booking and is unique per booking. Ea
 - Indexes support active catalog lookups, a user's booking history, booking status/date operations, and payment transaction history/reporting.
 - Amounts use `numeric`, not floating-point. API JSON serializes money as decimal strings.
 - Use a SQL transaction for callback updates; enforce idempotency with unique provider identifiers and conditional state transitions.
+- Migration 003 allows a durable pre-request attempt without a provider checkout ID, adds a per-payment idempotency key, and records reconciliation-required cases.
 
 ## Normalization and future considerations
 
@@ -56,7 +57,7 @@ Core entities are separated by responsibility. Hostel images are stored as a sim
 
 ## Migration policy
 
-Migrations are ordered, reviewed SQL files. Apply them to an empty development database with `psql`; do not edit an already-applied migration. Add a forward migration for changes. Production rollout, backup, rollback, and scheduling `npm run bookings:expire` require deployment decisions. Before enabling the Member 06 STK initiation routes, coordinate its provider-attempt creation with expiry to prevent an in-flight initiation from racing the expiration job.
+Migrations are ordered, reviewed SQL files. Apply them to an empty development database with `psql`; do not edit an already-applied migration. Add a forward migration for changes. Production rollout, backup, rollback, scheduling `npm run bookings:expire`, and monitoring the admin reconciliation queue require deployment decisions. STK Push supports whole-KES values; the API rejects fractional-KES obligations instead of rounding. An initiation timeout without a provider checkout ID cannot be queried automatically and requires manual provider-side investigation.
 
 ## Integration test results
 
