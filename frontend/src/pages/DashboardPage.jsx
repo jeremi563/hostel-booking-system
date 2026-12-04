@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getBookings } from "../api/bookingApi.js";
-import { getMyTransactions } from "../api/paymentApi.js";
+import TransactionsPanel from "../features/transactions/TransactionsPanel.jsx";
 import { useAuth } from "../auth/AuthContext.jsx";
+
+const BOOKING_TONES = { confirmed: "success", awaiting_payment: "pending", cancelled: "muted", expired: "muted" };
 
 function formatAmount(amount, currency = "KES") {
   return `${currency} ${amount}`;
@@ -12,20 +14,20 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState({ status: "loading" });
+  const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
     async function loadDashboard() {
       try {
-        const [bookings, transactions] = await Promise.all([
+        const [bookings] = await Promise.all([
           getBookings({ pageSize: 50, signal: controller.signal }),
-          getMyTransactions({ pageSize: 50, signal: controller.signal }),
+          
         ]);
         if (!controller.signal.aborted) {
           setState({
             status: "success",
             bookings: bookings.data,
-            transactions: transactions.data,
           });
         }
       } catch (error) {
@@ -73,34 +75,24 @@ export default function DashboardPage() {
                 <div>
                   <h3>Reservation {booking.id.slice(0, 8)}</h3>
                   <p>{booking.check_in} → {booking.check_out} · {booking.guest_count} guests</p>
-                  <p>{formatAmount(booking.total_amount, booking.currency)} · {booking.status.replaceAll("_", " ")}</p>
+                  <p>
+                    {formatAmount(booking.total_amount, booking.currency)}{" "}
+                    <span className={`badge badge--${BOOKING_TONES[booking.status] || "muted"}`}>{booking.status.replaceAll("_", " ")}</span>
+                  </p>
                 </div>
-                <Link to={`/bookings/${encodeURIComponent(booking.id)}`}>View details →</Link>
+                <div className="dashboard-actions">
+                  <Link to={`/bookings/${encodeURIComponent(booking.id)}`}>View details</Link>
+                  {booking.status === "awaiting_payment" && booking.payment && (
+                    <Link className="hostels-button" to={`/payments/${encodeURIComponent(booking.payment.id)}`}>Pay with M-Pesa</Link>
+                  )}
+                </div>
               </article>
             ))}
           </div>
         )}
       </section>
 
-      <section className="dashboard-section">
-        <h2>Payment history</h2>
-        {state.transactions.length === 0 ? (
-          <p className="dashboard-empty">No payment attempts yet.</p>
-        ) : (
-          <div className="dashboard-list">
-            {state.transactions.map((transaction) => (
-              <article className="dashboard-row" key={transaction.id}>
-                <div>
-                  <h3>{formatAmount(transaction.amount)} · {transaction.status.replaceAll("_", " ")}</h3>
-                  <p>{transaction.created_at ? new Date(transaction.created_at).toLocaleString() : "Date unavailable"}</p>
-                  <p>{transaction.mpesa_receipt_number || "No confirmed receipt"} · {transaction.phone_number}</p>
-                </div>
-                <Link to={`/bookings/${encodeURIComponent(transaction.booking_id)}`}>View booking →</Link>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      <TransactionsPanel onChange={reload} />
     </main>
   );
 }

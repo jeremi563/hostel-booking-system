@@ -2,7 +2,8 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-
 
 import Footer from "./components/Footer.jsx";
 import Navbar from "./components/Navbar.jsx";
-import { AuthProvider } from "./auth/AuthContext.jsx";
+import { AuthProvider, useAuth } from "./auth/AuthContext.jsx";
+import { getDashboardPath } from "./auth/access.js";
 import ProtectedRoute from "./auth/ProtectedRoute.jsx";
 import AdminOperationsPage from "./pages/AdminOperationsPage.jsx";
 import BookingDetailPage from "./pages/BookingDetailPage.jsx";
@@ -19,6 +20,7 @@ import Payment from "./pages/Payment.jsx";
 import Register from "./pages/Register.jsx";
 import "./App.css";
 import "./features/hostel-management/styles/hostels.css";
+import "./styles/enhancements.css";
 
 function HostelDetailRoute() {
   const { hostelId } = useParams();
@@ -35,6 +37,18 @@ function RoomDetailRoute() {
   return <RoomDetailPage roomId={roomId} />;
 }
 
+// The landing page is for visitors only; signed-in users go to their dashboard.
+function HomeRoute() {
+  const { status, user } = useAuth();
+  if (status === "loading") {
+    return <p className="hostels-state" role="status">Loading…</p>;
+  }
+  if (status === "authenticated") {
+    return <Navigate to={getDashboardPath(user)} replace />;
+  }
+  return <Home />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -42,7 +56,7 @@ export default function App() {
         <Navbar />
         <main>
           <Routes>
-            <Route path="/" element={<Home />} />
+            <Route path="/" element={<HomeRoute />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/payment" element={<Navigate to="/hostels" replace />} />

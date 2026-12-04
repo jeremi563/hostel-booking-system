@@ -1,3 +1,4 @@
+import AdminNav from "../../../components/AdminNav.jsx";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -377,12 +378,7 @@ export default function AdminRoomsPage() {
         <p>Create, update, and deactivate rooms for an active hostel.</p>
       </section>
 
-      <nav className="admin-management-nav" aria-label="Administrator pages">
-        <Link to="/admin/hostels">Manage hostels</Link>
-        <Link to="/admin/rooms" aria-current="page">
-          Manage rooms
-        </Link>
-      </nav>
+      <AdminNav />
 
       {notice && (
         <p className="admin-hostels__notice" role="status">

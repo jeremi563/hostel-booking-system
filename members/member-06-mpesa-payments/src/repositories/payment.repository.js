@@ -192,6 +192,7 @@ export async function findAttemptForAdmin(db, attemptId) {
             mt.amount::text AS amount, mt.status, mt.checkout_request_id,
             mt.merchant_request_id, mt.reconciliation_required,
             mt.mpesa_receipt_number, mt.result_code, mt.result_description,
+            mt.phone_number, mt.callback_payload, mt.created_at,
             p.booking_id::text AS booking_id, p.status AS payment_status,
             b.status AS booking_status
        FROM mpesa_transactions mt
@@ -325,4 +326,25 @@ export async function listReconciliationRequired(db) {
       LIMIT 100`,
   );
   return result.rows;
+}
+
+export async function listOpenAttemptIds(db, limit) {
+  const result = await db.query(
+    `SELECT id::text AS id
+       FROM mpesa_transactions
+      WHERE status IN ('pending', 'unknown')
+        AND checkout_request_id IS NOT NULL
+        AND created_at > now() - interval '24 hours'
+        AND updated_at < now() - interval '30 seconds'
+      ORDER BY updated_at
+      LIMIT $1`,
+    [limit],
+  );
+  return result.rows.map((row) => row.id);
+}
+
+export async function touchAttempt(db, attemptId) {
+  await db.query("UPDATE mpesa_transactions SET updated_at = now() WHERE id = $1", [
+    attemptId,
+  ]);
 }

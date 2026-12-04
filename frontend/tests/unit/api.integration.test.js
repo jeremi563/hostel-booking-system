@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { getCurrentUser, loginAccount, logoutAccount, registerAccount } from "../../src/api/authApi.js";
-import { createBooking, getBooking, getBookings } from "../../src/api/bookingApi.js";
+import {
+  createBooking,
+  getBooking,
+  getBookings,
+  validateBookingDatesAndGuests,
+} from "../../src/api/bookingApi.js";
 import { ApiError, requestJson } from "../../src/api/apiClient.js";
 import { getAdminHostels, getRooms } from "../../src/features/hostel-management/services/hostelApi.js";
 import {
@@ -267,4 +272,35 @@ test("API client preserves authorization, not-found, conflict, and server error 
       (error) => error instanceof ApiError && error.status === status,
     );
   }
+});
+
+test("booking form validation rejects invalid dates and over-capacity guests", () => {
+  assert.throws(
+    () =>
+      validateBookingDatesAndGuests({
+        checkIn: "2026-12-12",
+        checkOut: "2026-12-10",
+        guestCount: 2,
+        capacity: 2,
+      }),
+    /Check-out must be after check-in/,
+  );
+  assert.throws(
+    () =>
+      validateBookingDatesAndGuests({
+        checkIn: "2026-12-10",
+        checkOut: "2026-12-12",
+        guestCount: 3,
+        capacity: 2,
+      }),
+    /capacity/,
+  );
+  assert.doesNotThrow(() =>
+    validateBookingDatesAndGuests({
+      checkIn: "2026-12-10",
+      checkOut: "2026-12-12",
+      guestCount: 2,
+      capacity: 2,
+    }),
+  );
 });

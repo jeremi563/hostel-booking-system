@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { createBooking } from "../../../api/bookingApi.js";
+import {
+  createBooking,
+  validateBookingDatesAndGuests,
+} from "../../../api/bookingApi.js";
 import { useAuth } from "../../../auth/AuthContext.jsx";
 
 export default function BookingForm({ room, initialValues = {}, onBookingSuccess }) {
@@ -11,17 +14,20 @@ export default function BookingForm({ room, initialValues = {}, onBookingSuccess
     const [guestCount, setGuestCount] = useState(initialValues.guestCount || 1);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("en-CA");
 
     const handleSubmit = async (event) => {
         event.preventDefault();
         setError("");
-        if (checkOut <= checkIn) {
-            setError("Check-out must be after check-in.");
-            return;
-        }
-        if (!Number.isInteger(Number(guestCount)) || Number(guestCount) < 1) {
-            setError("Guest count must be a positive whole number.");
+        try {
+            validateBookingDatesAndGuests({
+                checkIn,
+                checkOut,
+                guestCount,
+                capacity: room.capacity,
+            });
+        } catch (validationError) {
+            setError(validationError.message);
             return;
         }
         setLoading(true);

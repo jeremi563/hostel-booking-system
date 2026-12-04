@@ -42,7 +42,13 @@ const TRANSACTION_COLUMNS = `
   mt.phone_number,
   mt.amount,
   mt.status,
-  mt.created_at`;
+  mt.result_code,
+  mt.reconciliation_required,
+  mt.created_at,
+  (SELECT u.first_name || ' ' || u.last_name FROM users u WHERE u.id = b.user_id) AS student_name,
+  (SELECT h.name || ' · Room ' || r.room_number
+     FROM rooms r JOIN hostels h ON h.id = r.hostel_id
+    WHERE r.id = b.room_id) AS room_label`;
 
 // Builds the "WHERE ..." part of a query from the filters we were given.
 //

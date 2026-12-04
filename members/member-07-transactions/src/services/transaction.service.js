@@ -230,7 +230,7 @@ export function formatMoney(amount) {
 }
 
 // Converts one database row into the JSON object promised by the contract.
-// Only these 8 fields are ever returned.
+// Only these fields are ever returned.
 export function toTransactionResponse(row) {
   return {
     id: row.id,
@@ -242,14 +242,17 @@ export function toTransactionResponse(row) {
     phone_number: maskPhoneNumber(row.phone_number),
     amount: formatMoney(row.amount),
     status: row.status,
+    result_code: row.result_code ?? null,
+    reconciliation_required: Boolean(row.reconciliation_required),
+    room_label: row.room_label ?? null,
     created_at: new Date(row.created_at).toISOString(),
   };
 }
 
 // Builds the `{ data, meta }` list response used by both list endpoints.
-function toListResponse({ rows, total }, page, pageSize) {
+function toListResponse({ rows, total }, page, pageSize, toResponse = toTransactionResponse) {
   return {
-    data: rows.map(toTransactionResponse),
+    data: rows.map(toResponse),
     meta: { page, page_size: pageSize, total },
   };
 }
@@ -286,7 +289,11 @@ export async function listAdminTransactions(db, query) {
     ...toLimitAndOffset(filters.page, filters.pageSize),
   });
 
-  return toListResponse(result, filters.page, filters.pageSize);
+  // Only administrators see which student made each payment.
+  return toListResponse(result, filters.page, filters.pageSize, (row) => ({
+    ...toTransactionResponse(row),
+    student_name: row.student_name ?? null,
+  }));
 }
 
 // ADMIN summary: count of transactions per status, plus revenue.

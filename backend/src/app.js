@@ -9,6 +9,7 @@ import bookingModule from "../../members/member-04-booking/src/routes/booking.ro
 import bookingValidation from "../../members/member-04-booking/src/validation.js";
 import { createTransactionRouter } from "../../members/member-07-transactions/src/routes/transaction.routes.js";
 import { withTransaction } from "./utils/transaction.js";
+import { createUploadRouter } from "./features/uploads/routes.js";
 
 const REQUIRED_SCHEMA = {
   users: [
@@ -94,7 +95,15 @@ function getAllowedOrigins(env) {
     throw new Error("FRONTEND_ORIGIN must be an origin; production requires HTTPS.");
   }
 
-  return new Set([parsedOrigin.origin]);
+  const origins = new Set([parsedOrigin.origin]);
+  // In development the same site is reachable as localhost and 127.0.0.1.
+  if (env.NODE_ENV !== "production") {
+    const alias = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[parsedOrigin.hostname];
+    if (alias) {
+      origins.add(parsedOrigin.origin.replace(parsedOrigin.hostname, alias));
+    }
+  }
+  return origins;
 }
 
 function createHttpError(statusCode, code, message) {
@@ -266,6 +275,15 @@ export function createApp({
   });
 
   app.use("/api/v1", auth.router);
+  app.use(
+    "/api/v1",
+    createUploadRouter({
+      authenticate: auth.authenticate,
+      requireRole: auth.requireRole,
+      protectStateChange: auth.protectStateChange,
+      env,
+    }),
+  );
   app.use(
     "/api/v1",
     createTransactionRouter(db, () => express.Router(), auth.authenticate),

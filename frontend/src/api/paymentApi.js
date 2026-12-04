@@ -96,3 +96,11 @@ export async function reconcilePaymentAttempt(attemptId) {
   );
   return payload?.data;
 }
+
+export async function checkPaymentAttempt(paymentId, attemptId) {
+  const payload = await requestJson(
+    `/payments/${encodeURIComponent(paymentId)}/attempts/${encodeURIComponent(attemptId)}/check`,
+    { method: "POST" },
+  );
+  return payload?.data;
+}

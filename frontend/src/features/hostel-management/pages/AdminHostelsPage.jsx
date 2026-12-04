@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import AdminNav from "../../../components/AdminNav.jsx";
+import ImageUploader from "../components/ImageUploader.jsx";
+import { imageSrc } from "../../../api/imageUrl.js";
 import {
   createHostel,
   deactivateHostel,
@@ -12,7 +14,7 @@ const EMPTY_DRAFT = {
   name: "",
   description: "",
   address: "",
-  imageUrlsText: "",
+  images: [],
   is_active: true,
 };
 
@@ -52,13 +54,6 @@ function getErrorMessage(error) {
     .join(" ");
 }
 
-function parseImageUrls(value) {
-  return value
-    .split(/\r?\n/)
-    .map((url) => url.trim())
-    .filter(Boolean);
-}
-
 function validateDraft(draft) {
   const errors = {};
 
@@ -68,21 +63,7 @@ function validateDraft(draft) {
     }
   }
 
-  const imageUrls = parseImageUrls(draft.imageUrlsText);
-  if (
-    imageUrls.some((url) => {
-      try {
-        new URL(url);
-        return false;
-      } catch {
-        return true;
-      }
-    })
-  ) {
-    errors.image_urls = "Enter one valid URL per line.";
-  }
-
-  return { errors, imageUrls };
+  return errors;
 }
 
 function getServerFieldErrors(error) {
@@ -103,6 +84,7 @@ export default function AdminHostelsPage() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [deactivatingId, setDeactivatingId] = useState(null);
 
   useEffect(() => {
@@ -149,7 +131,7 @@ export default function AdminHostelsPage() {
       name: hostel.name,
       description: hostel.description,
       address: hostel.address,
-      imageUrlsText: hostel.image_urls.join("\n"),
+      images: hostel.image_urls,
       is_active: hostel.is_active,
     });
     setFieldErrors({});
@@ -161,7 +143,7 @@ export default function AdminHostelsPage() {
     setDraft((currentDraft) => ({ ...currentDraft, [field]: value }));
     setFieldErrors((currentErrors) => {
       const nextErrors = { ...currentErrors };
-      delete nextErrors[field === "imageUrlsText" ? "image_urls" : field];
+      delete nextErrors[field];
       return nextErrors;
     });
     setFormError("");
@@ -175,7 +157,8 @@ export default function AdminHostelsPage() {
 
   async function submitForm(event) {
     event.preventDefault();
-    const { errors, imageUrls } = validateDraft(draft);
+    if (uploading) return;
+    const errors = validateDraft(draft);
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
@@ -200,7 +183,7 @@ export default function AdminHostelsPage() {
       name: draft.name.trim(),
       description: draft.description.trim(),
       address: draft.address.trim(),
-      image_urls: imageUrls,
+      image_urls: draft.images,
     };
 
     try {
@@ -275,12 +258,7 @@ export default function AdminHostelsPage() {
         <p>Create, update, and deactivate hostel listings.</p>
       </section>
 
-      <nav className="admin-management-nav" aria-label="Administrator pages">
-        <Link to="/admin/hostels" aria-current="page">
-          Manage hostels
-        </Link>
-        <Link to="/admin/rooms">Manage rooms</Link>
-      </nav>
+      <AdminNav />
 
       {notice && (
         <p className="admin-hostels__notice" role="status">
@@ -372,33 +350,13 @@ export default function AdminHostelsPage() {
               </span>
             )}
           </div>
-          <div className="admin-hostel-form__field">
-            <label htmlFor="admin-hostel-image-urls">
-              Image URLs (one URL per line)
-            </label>
-            <textarea
-              id="admin-hostel-image-urls"
-              name="image_urls"
-              value={draft.imageUrlsText}
-              onChange={(event) =>
-                updateDraft("imageUrlsText", event.target.value)
-              }
-              aria-invalid={Boolean(fieldErrors.image_urls)}
-              aria-describedby={
-                fieldErrors.image_urls
-                  ? "admin-hostel-image-urls-error"
-                  : undefined
-              }
-            />
-            {fieldErrors.image_urls && (
-              <span
-                id="admin-hostel-image-urls-error"
-                className="admin-hostel-form__field-error"
-              >
-                {fieldErrors.image_urls}
-              </span>
-            )}
-          </div>
+          <ImageUploader
+            images={draft.images}
+            onChange={(change) =>
+              setDraft((current) => current && { ...current, images: change(current.images) })
+            }
+            onBusyChange={setUploading}
+          />
           {draft.id && (
             <label className="admin-hostel-form__active">
               <input
@@ -412,14 +370,14 @@ export default function AdminHostelsPage() {
             </label>
           )}
           <div className="admin-hostel-form__actions">
-            <button className="hostels-button" type="submit" disabled={saving}>
+            <button className="hostels-button" type="submit" disabled={saving || uploading}>
               {saving ? "Saving…" : draft.id ? "Save changes" : "Create hostel"}
             </button>
             <button
               className="hostels-button hostels-button--secondary"
               type="button"
               onClick={closeForm}
-              disabled={saving}
+              disabled={saving || uploading}
             >
               Cancel
             </button>
@@ -446,7 +404,7 @@ export default function AdminHostelsPage() {
         </section>
       ) : hostels.length === 0 ? (
         <section className="hostels-state hostels-state--empty">
-          <h2>No active hostels found</h2>
+          <h2>No hostels yet</h2>
           <p>Create a hostel listing to add it to the public catalog.</p>
         </section>
       ) : (
@@ -454,6 +412,11 @@ export default function AdminHostelsPage() {
           <section className="admin-hostels__list" aria-label="Hostel listings">
             {hostels.map((hostel) => (
               <article className="admin-hostel-row" key={hostel.id}>
+                {hostel.image_urls[0] ? (
+                  <img className="admin-hostel-row__thumb" src={imageSrc(hostel.image_urls[0])} alt="" />
+                ) : (
+                  <div className="admin-hostel-row__thumb" aria-hidden="true">No photo</div>
+                )}
                 <div className="admin-hostel-row__details">
                   <h3>{hostel.name}</h3>
                   <p>{hostel.address}</p>

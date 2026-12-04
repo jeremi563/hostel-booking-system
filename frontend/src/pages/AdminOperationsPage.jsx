@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import AdminNav from "../components/AdminNav.jsx";
+import TransactionsPanel from "../features/transactions/TransactionsPanel.jsx";
+import { STATUS_FILTERS } from "../api/transactionStatus.js";
 import { expireBooking, getAdminBookings } from "../api/bookingApi.js";
 import {
   getAdminTransactionSummary,
-  getAdminTransactions,
   getPaymentReconciliationQueue,
   reconcilePaymentAttempt,
 } from "../api/paymentApi.js";
@@ -18,9 +20,8 @@ export default function AdminOperationsPage() {
     const controller = new AbortController();
     async function loadOperations() {
       try {
-        const [bookings, transactions, reconciliation, summary] = await Promise.all([
+        const [bookings, reconciliation, summary] = await Promise.all([
           getAdminBookings({ pageSize: 50, signal: controller.signal }),
-          getAdminTransactions({ pageSize: 50, signal: controller.signal }),
           getPaymentReconciliationQueue({ signal: controller.signal }),
           getAdminTransactionSummary({ signal: controller.signal }),
         ]);
@@ -28,7 +29,6 @@ export default function AdminOperationsPage() {
           setState({
             status: "success",
             bookings: bookings.data,
-            transactions: transactions.data,
             reconciliation,
             summary,
           });
@@ -40,6 +40,8 @@ export default function AdminOperationsPage() {
     loadOperations();
     return () => controller.abort();
   }, [reloadKey]);
+
+  const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   async function handleExpire(booking) {
     setBusyId(booking.id);
@@ -93,20 +95,24 @@ export default function AdminOperationsPage() {
         <h1>Operations dashboard</h1>
         <p>Review reservations, transactions, and payments requiring reconciliation.</p>
       </section>
-      <nav className="admin-management-nav" aria-label="Administrator pages">
-        <Link to="/admin">Operations</Link>
-        <Link to="/admin/hostels">Manage hostels</Link>
-        <Link to="/admin/rooms">Manage rooms</Link>
-      </nav>
+      <AdminNav />
       {notice && <p className="form-message" role="status">{notice}</p>}
 
-      <section className="dashboard-section">
-        <h2>Transaction summary</h2>
-        <p>
-          {state.summary.currency || "KES"} · Succeeded: {state.summary.amounts?.succeeded || "0.00"} ·
-          {` ${state.summary.counts?.succeeded || 0} successful transactions`}
-        </p>
+      <section className="stat-grid" aria-label="Payment summary">
+        <div className="stat-tile stat-tile--primary">
+          <span>Money received</span>
+          <strong>{state.summary.currency || "KES"} {state.summary.amounts?.succeeded || "0.00"}</strong>
+        </div>
+        {STATUS_FILTERS.slice(1).map((filter) => (
+          <div className="stat-tile" key={filter.value}>
+            <span>{filter.label}</span>
+            <strong>{state.summary.counts?.[filter.value] || 0}</strong>
+          </div>
+        ))}
       </section>
+
+      <TransactionsPanel admin onChange={reload} />
+
 
       <section className="dashboard-section">
         <h2>Bookings</h2>
@@ -118,7 +124,7 @@ export default function AdminOperationsPage() {
               <article className="dashboard-row" key={booking.id}>
                 <div>
                   <h3>{booking.check_in} → {booking.check_out} · {booking.status.replaceAll("_", " ")}</h3>
-                  <p>{booking.currency} {booking.total_amount} · {booking.payment_status || "payment unknown"}</p>
+                  <p>{booking.currency} {booking.total_amount} · payment {booking.payment?.status || "not available"}</p>
                   <p>Student {booking.user_id?.slice(0, 8) || "—"} · Room {booking.room_id.slice(0, 8)}</p>
                 </div>
                 <div className="dashboard-actions">
@@ -157,25 +163,6 @@ export default function AdminOperationsPage() {
         )}
       </section>
 
-      <section className="dashboard-section">
-        <h2>Recent transactions</h2>
-        {state.transactions.length === 0 ? (
-          <p className="dashboard-empty">No transactions found.</p>
-        ) : (
-          <div className="dashboard-list">
-            {state.transactions.map((transaction) => (
-              <article className="dashboard-row" key={transaction.id}>
-                <div>
-                  <h3>{transaction.amount} KES · {transaction.status}</h3>
-                  <p>{transaction.created_at ? new Date(transaction.created_at).toLocaleString() : "Date unavailable"} · {transaction.phone_number}</p>
-                  <p>Receipt: {transaction.mpesa_receipt_number || "Not confirmed"}</p>
-                </div>
-                <Link to={`/bookings/${encodeURIComponent(transaction.booking_id)}`}>Booking →</Link>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
     </main>
   );
 }

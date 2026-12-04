@@ -4,6 +4,12 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { getDashboardPath } from "../auth/access.js";
 
+// Go back to the requested page only if this account is allowed to open it.
+function getReturnPath(from, user) {
+    const blocked = user.role === "admin" ? /^\/(dashboard|payments)/ : /^\/admin/;
+    return from && from !== "/" && !blocked.test(from) ? from : getDashboardPath(user);
+}
+
 function Login() {
     const { signIn, status, user } = useAuth();
     const location = useLocation();
@@ -13,8 +19,10 @@ function Login() {
     const [error, setError] = useState("");
     const [submitting, setSubmitting] = useState(false);
 
+    const from = location.state?.from?.pathname;
+
     if (status === "authenticated") {
-        return <Navigate to={getDashboardPath(user)} replace />;
+        return <Navigate to={getReturnPath(from, user)} replace />;
     }
 
     async function handleSubmit(event) {
@@ -23,8 +31,7 @@ function Login() {
         setSubmitting(true);
         try {
             const user = await signIn({ email, password });
-            const destination = location.state?.from?.pathname;
-            navigate(destination || getDashboardPath(user), {
+            navigate(getReturnPath(from, user), {
                 replace: true,
             });
         } catch (requestError) {

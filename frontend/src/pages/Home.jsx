@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { imageSrc } from "../api/imageUrl.js";
 import { getHostels } from "../features/hostel-management/services/hostelApi.js";
 
 function Home() {
@@ -135,7 +136,7 @@ function Home() {
 
                             <div className="room-image">
                                 {hostel.image_urls?.[0] ? (
-                                    <img src={hostel.image_urls[0]} alt={hostel.name} />
+                                    <img src={imageSrc(hostel.image_urls[0])} alt={hostel.name} />
                                 ) : (
                                     <div className="room-image-placeholder" aria-hidden="true">CampusStay</div>
                                 )}

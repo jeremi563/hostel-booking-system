@@ -56,6 +56,11 @@ export function createPaymentRoutes({
     authenticate,
     controller.getPaymentAttempt,
   );
+  router.post(
+    "/payments/:paymentId/attempts/:attemptId/check",
+    ...studentMutation,
+    controller.checkPaymentAttempt,
+  );
   router.get("/payments/:paymentId", authenticate, controller.getPayment);
   router.post(
     "/admin/payment-attempts/:attemptId/reconcile",
