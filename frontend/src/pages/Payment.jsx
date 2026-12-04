@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../api/apiClient.js";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { describeTransaction } from "../api/transactionStatus.js";
 import {
+  checkPaymentAttempt,
   getMyTransactions,
   getPayment,
   getPaymentAttempt,
@@ -35,7 +38,8 @@ export default function Payment() {
   const { paymentId } = useParams();
   const [payment, setPayment] = useState(null);
   const [attempt, setAttempt] = useState(null);
-  const [phone, setPhone] = useState("");
+  const { user } = useAuth();
+  const [phone, setPhone] = useState(user?.phone_number || "");
   const [requestState, setRequestState] = useState("loading");
   const [requestError, setRequestError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -113,7 +117,9 @@ export default function Payment() {
       const result = await initiateStkPush(
         paymentId,
         phone,
-        globalThis.crypto.randomUUID(),
+        // randomUUID is missing on plain-http LAN addresses.
+        globalThis.crypto.randomUUID?.() ??
+          `pay-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`,
       );
       const currentAttempt = {
         id: result.attempt_id,
@@ -163,7 +169,15 @@ export default function Payment() {
   async function handleRefresh() {
     setRequestError("");
     try {
-      const latest = await refreshStatus();
+      if (attempt?.id && ["pending", "unknown"].includes(attempt.status)) {
+        // Ask M-Pesa directly in case the callback has not arrived.
+        await checkPaymentAttempt(paymentId, attempt.id).catch(() => {
+          setRequestError("M-Pesa could not confirm the status yet. Try again shortly.");
+        });
+      }
+      const latest = await fetchPaymentStatus(paymentId, attempt?.id);
+      setPayment(latest.payment);
+      setAttempt(latest.attempt);
       if (!paymentIsTerminal(latest.payment, latest.attempt)) {
         setPolling(true);
         setPollCount(0);
@@ -213,6 +227,9 @@ export default function Payment() {
           <div><dt>Booking</dt><dd>{payment.booking_id.slice(0, 8)}</dd></div>
           <div><dt>Payment status</dt><dd>{payment.status.replaceAll("_", " ")}</dd></div>
           <div><dt>Booking status</dt><dd>{payment.booking_status.replaceAll("_", " ")}</dd></div>
+          {attempt && (
+            <div><dt>Latest attempt</dt><dd><span className={`badge badge--${describeTransaction(attempt).tone}`}>{describeTransaction(attempt).label}</span></dd></div>
+          )}
         </dl>
 
         {getOutcomeMessage(payment, attempt) && (

@@ -2,6 +2,8 @@ import { paymentError } from "../errors.js";
 import * as repository from "../repositories/payment.repository.js";
 import { processVerifiedOutcome } from "./daraja.service.js";
 
+const STILL_PROCESSING_CODE = 4999;
+
 function readUniqueMetadata(items, name) {
   const matches = items.filter((item) => item?.Name === name);
   if (matches.length !== 1) {
@@ -184,6 +186,21 @@ export async function processCallback(db, body, withTransaction, provider) {
   );
 }
 
+// Asks Daraja about attempts that are still open, so the dashboard stays
+// correct even when a callback is delayed or never arrives.
+export async function syncOpenAttempts(db, withTransaction, provider, limit = 5) {
+  const attemptIds = await repository.listOpenAttemptIds(db, limit);
+  for (const attemptId of attemptIds) {
+    try {
+      await reconcileAttempt(db, attemptId, withTransaction, provider);
+    } catch {
+      // Daraja is unavailable or still processing; try again on the next run.
+      await repository.touchAttempt(db, attemptId);
+    }
+  }
+  return attemptIds.length;
+}
+
 export async function reconcileAttempt(
   db,
   attemptId,
@@ -239,6 +256,9 @@ export async function reconcileAttempt(
   }
 
   const resultCode = Number(verification.ResultCode);
+  if (resultCode === STILL_PROCESSING_CODE) {
+    return { outcome: "still_processing" };
+  }
   if (!Number.isSafeInteger(resultCode) || resultCode < 0) {
     return retainUncertainCallback(
       db,
@@ -268,11 +288,20 @@ export async function reconcileAttempt(
     );
   }
 
-  if (
-    verification.Amount === undefined ||
-    verification.MpesaReceiptNumber === undefined ||
-    verification.PhoneNumber === undefined
-  ) {
+  // Daraja's status query does not echo settlement details. If a success
+  // callback was stored earlier (but could not be verified then), the query
+  // above has now confirmed it, so its amount and receipt can be applied.
+  const stored =
+    attempt.callback_payload?.result_code === 0 &&
+    attempt.callback_payload.receipt &&
+    attempt.callback_payload.amount !== null
+      ? attempt.callback_payload
+      : null;
+  const amount = verification.Amount ?? stored?.amount;
+  const receipt = verification.MpesaReceiptNumber ?? stored?.receipt;
+  const phone = verification.PhoneNumber ?? (stored ? attempt.phone_number : undefined);
+
+  if (amount === undefined || receipt === undefined || phone === undefined) {
     return retainUncertainCallback(
       db,
       attempt,
@@ -295,9 +324,9 @@ export async function reconcileAttempt(
       merchantRequestId: attempt.merchant_request_id,
       resultCode,
       resultDescription: verification.ResultDesc,
-      amount: verification.Amount,
-      receipt: verification.MpesaReceiptNumber,
-      phone: verification.PhoneNumber,
+      amount,
+      receipt,
+      phone,
     },
     withTransaction,
   );

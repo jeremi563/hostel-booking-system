@@ -2,7 +2,7 @@ import { paymentError, paymentValidationError } from "../errors.js";
 import * as repository from "../repositories/payment.repository.js";
 
 const ACTIVE_ATTEMPT_STATUSES = new Set(["pending", "unknown"]);
-const AMBIGUOUS_RESULT_CODES = new Set([1037]);
+const AMBIGUOUS_RESULT_CODES = new Set([1037, 4999]);
 
 export function normalizePhone(input) {
   if (typeof input !== "string" || !/^[+()\d\s-]+$/.test(input.trim())) {
@@ -200,7 +200,7 @@ export async function initiateStkPush(
       phone: normalizedPhone,
       amount: prepared.amount,
       accountReference: paymentId.slice(0, 12),
-      description: "CampusStay booking",
+      description: "CampusStay",
     });
   } catch (error) {
     if (error?.outcome === "definite") {

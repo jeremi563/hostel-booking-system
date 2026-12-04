@@ -15,6 +15,7 @@
     "test:transactions": "node scripts/test-db.js --transactions",
     "test:payments": "node --test tests/payment/*.test.js",
     "bookings:expire": "node scripts/expire-bookings.js",
+    "admin:promote": "node scripts/promote-admin.js",
     "test:db:connection": "node test-db.js"
   },
   "dependencies": {

@@ -132,6 +132,9 @@ describe("listStudentTransactions", () => {
           phone_number: "+254***45678",
           amount: "3750.00",
           status: "succeeded",
+          result_code: null,
+          reconciliation_required: false,
+          room_label: null,
           created_at: "2026-08-01T10:00:00.000Z",
         },
       ],
@@ -169,6 +172,9 @@ describe("listStudentTransactions", () => {
       "mpesa_receipt_number",
       "payment_id",
       "phone_number",
+      "reconciliation_required",
+      "result_code",
+      "room_label",
       "status",
     ]);
   });

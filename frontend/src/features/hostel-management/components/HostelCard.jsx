@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { imageSrc } from "../../../api/imageUrl.js";
 
 function formatRate(rate) {
   return new Intl.NumberFormat("en-KE", {
@@ -23,14 +24,18 @@ export default function HostelCard({ hostel }) {
         {imageUrl && !imageFailed ? (
           <img
             className="hostel-card__image"
-            src={imageUrl}
+            src={imageSrc(imageUrl)}
+            loading="lazy"
             alt={hostel.name}
             onError={() => setImageFailed(true)}
           />
         ) : (
           <div className="hostel-card__image-placeholder" aria-hidden="true">
-            <span>Image unavailable</span>
+            <span>No photo yet</span>
           </div>
+        )}
+        {hostel.image_urls.length > 1 && (
+          <span className="hostel-card__count">{hostel.image_urls.length} photos</span>
         )}
       </Link>
 

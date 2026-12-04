@@ -1,13 +1,18 @@
 
 import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { getDashboardPath } from "../auth/access.js";
 
 function Footer() {
+  const { status, user } = useAuth();
+  const signedIn = status === "authenticated";
+  const home = signedIn ? getDashboardPath(user) : "/";
   return (
     <footer className="footer">
       <div className="footer-content">
 
         <div>
-          <Link to="/" className="logo footer-logo">
+          <Link to={home} className="logo footer-logo">
             <span className="logo-icon">C</span>
             CampusStay
           </Link>
@@ -19,10 +24,19 @@ function Footer() {
 
         <div>
           <h3>Quick Links</h3>
-          <Link to="/">Home</Link>
-          <Link to="/login">Login</Link>
-          <Link to="/register">Register</Link>
-          <Link to="/#about">About Us</Link>
+          {signedIn ? (
+            <>
+              <Link to={home}>Dashboard</Link>
+              <Link to="/hostels">Accommodation</Link>
+            </>
+          ) : (
+            <>
+              <Link to="/">Home</Link>
+              <Link to="/login">Login</Link>
+              <Link to="/register">Register</Link>
+              <Link to="/#about">About Us</Link>
+            </>
+          )}
         </div>
 
         <div>

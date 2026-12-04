@@ -5,6 +5,10 @@ const API_BASE_URL = configuredBaseUrl
     : `${configuredBaseUrl}/api/v1`
   : "/api/v1";
 
+export function apiUrl(path) {
+  return `${API_BASE_URL}${path}`;
+}
+
 export class ApiError extends Error {
   constructor({ status = 0, code = "NETWORK_ERROR", message, details = [], requestId }) {
     super(message);

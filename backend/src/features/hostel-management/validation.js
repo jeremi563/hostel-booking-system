@@ -3,6 +3,8 @@ import { validationError } from "./errors.js";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_INTEGER = 2_147_483_647;
+const UPLOADED_IMAGE_PATTERN =
+  /^\/api\/v1\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|webp)$/;
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -53,6 +55,9 @@ function validateImageUrls(value) {
     const urlText = validateText(entry, `image_urls.${index}`, {
       maxLength: 2048,
     });
+    if (UPLOADED_IMAGE_PATTERN.test(urlText)) {
+      return urlText;
+    }
     let url;
     try {
       url = new URL(urlText);

@@ -139,6 +139,22 @@ export function createPaymentController({
       return res.status(200).json({ data: result });
     },
 
+    checkPaymentAttempt: async (req, res) => {
+      assertAuthenticated(req);
+      const paymentId = readUuid(req.params.paymentId, "payment_id");
+      const attemptId = readUuid(req.params.attemptId, "attempt_id");
+      const read = () =>
+        getPaymentAttempt(db, paymentId, attemptId, req.auth.userId, "student");
+      const current = await read();
+      if (
+        ["pending", "unknown"].includes(current.data.status) &&
+        current.data.checkout_request_id
+      ) {
+        await reconcileAttempt(db, attemptId, withTransaction, provider);
+      }
+      return res.status(200).json(await read());
+    },
+
     listReconciliationRequired: async (req, res) => {
       assertAuthenticated(req);
       if (req.auth.role !== "admin") {

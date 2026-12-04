@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import HostelGallery from "../components/HostelGallery.jsx";
 import { getHostel } from "../services/hostelApi.js";
 
 export default function HostelDetailPage({ hostelId }) {
@@ -63,20 +64,13 @@ export default function HostelDetailPage({ hostelId }) {
   }
 
   const { hostel } = currentRequest;
-  const imageUrl = hostel.image_urls?.[0];
 
   return (
     <main className="hostels-page hostel-detail">
       <Link className="hostel-detail__back" to="/hostels">
         ← All hostels
       </Link>
-      {imageUrl && (
-        <img
-          className="hostel-detail__image"
-          src={imageUrl}
-          alt={hostel.name}
-        />
-      )}
+      <HostelGallery key={hostel.id} images={hostel.image_urls} name={hostel.name} />
       <p className="hostels-page__eyebrow">{hostel.address}</p>
       <h1>{hostel.name}</h1>
       <p className="hostel-detail__description">{hostel.description}</p>

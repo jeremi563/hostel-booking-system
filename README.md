@@ -36,3 +36,14 @@ All browser application source and browser end-to-end tests live inside `fronten
 ## Development status
 
 This is a scaffold, not a running application. No application features have been implemented. Dependency manifests and lockfiles are included; see [the setup guide](docs/DEVELOPMENT_SETUP.md) for installation and development commands.
+
+## Running the app
+
+1. Copy `.env.example` to `.env`, fill it in, and apply `database/migrations/*.sql` in order.
+2. `cd backend && npm install && npm run dev`
+3. `cd frontend && npm install && npm run dev`
+4. Register an account, then make it an administrator: `cd backend && npm run admin:promote -- you@example.com`
+
+Hostel photos are saved in `backend/uploads/` (override with `UPLOAD_DIR`). Include that folder in backups, and use persistent storage when deploying.
+
+For M-Pesa, `DARAJA_CALLBACK_URL` must be a public HTTPS URL that forwards to the backend port. While the backend runs it also checks open payments and releases overdue unpaid bookings every 30 seconds.
